@@ -53,7 +53,7 @@ def _too_old(min_api: int) -> str | None:
 
 
 def _chosen(consumer, purpose):
-    """The stored choice for a consumer's purpose, or None (the main connection applies)."""
+    """The stored choice for a consumer's purpose, or None (the default connection applies)."""
     if not (consumer and purpose):
         return None
     from ckanext.ai_connector import purposes
@@ -111,8 +111,9 @@ def is_ready(min_api: int = 1, consumer: str | None = None, purpose: str | None 
 def describe(consumer: str | None = None, purpose: str | None = None) -> dict:
     """The connection in use (for that purpose, API 2), for showing or deciding: ``model``, ``service`` (the part of the
     model before the slash), ``capabilities`` (a list, maybe holding ``page_read``), ``timeout_seconds``,
-    ``page_read_timeout_seconds`` and (API 3) ``source``: ``"purpose"`` when a model is chosen for the purpose, ``"main"``
-    when the main connection applies. Never the key or the service's address."""
+    ``page_read_timeout_seconds`` and (API 3) ``source``: ``"purpose"`` when a model is chosen for the purpose,
+    ``"main"`` when the default model applies (the API's name from before the page called it that). Never the key or
+    the service's address."""
     from ckanext.ai_connector import purposes
     from ckanext.ai_connector.client import capabilities_of, service_of
     from ckanext.ai_connector.connection import ConnectionSettings
@@ -132,7 +133,7 @@ def declare_purposes(consumer: str, purposes: dict, *, name=None) -> None:
     """API 2. Name what ``consumer`` uses the AI for, so that the AI settings page can offer a model per purpose:
     ``{"translate": _("Translation"), ...}``, or a function per purpose that returns the label in the page's language.
     Purpose names are lower case (letters, digits, ``_``). Call it when the plugin loads (for example in ``update_config``).
-    Without a model chosen for it, a purpose uses the main connection. ``name`` (API 3): the extension's name as the page
+    Without a model chosen for it, a purpose uses the default connection. ``name`` (API 3): the extension's name as the page
     shows it over its purposes (a text, or a function returning it in the page's language); without it, ``consumer``."""
     from ckanext.ai_connector import purposes as _purposes
 
@@ -143,7 +144,7 @@ def client(consumer: str, *, purpose: str | None = None, timeout_seconds: float 
            max_attempts: int | None = None) -> AIClient:
     """A client for the connection in use. ``consumer`` is a short name for the calling extension (lower case, such as
     ``"my_extension"``): it is in every log line, and limits shared between consumers will be counted by it. ``purpose``
-    (API 2) is one of the consumer's declared purposes: the model and key chosen for it, else the main connection.
+    (API 2) is one of the consumer's declared purposes: the model and key chosen for it, else the default connection.
     ``timeout_seconds`` replaces the time limit for ordinary calls (at most 600 s); ``max_attempts`` (default 2) is how
     often a call is tried after a transient failure. Raises AIConfigurationError when the connection cannot be used."""
     from ckanext.ai_connector.connection import ConnectionSettings

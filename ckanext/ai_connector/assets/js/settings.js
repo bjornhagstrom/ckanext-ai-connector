@@ -61,7 +61,8 @@
     if (provider && model.value.split("/")[0] === provider) return;
     var pick = provider ? (recommended[provider] || "") : "";
     if (!pick && provider) {
-      var first = choice.querySelector('optgroup[data-provider="' + provider + '"] option');
+      // Not a model being retired: the page marks those (LiteLLM's catalogue gives the date).
+      var first = choice.querySelector('optgroup[data-provider="' + provider + '"] option:not([data-retires])');
       if (first) pick = first.value;
     }
     choice.value = pick;
@@ -187,7 +188,7 @@ function purposeKeyChoice(model, current, auto, options, providerKeys, onLoad) {
   });
 })();
 
-// The × beside a purpose's model: empties the field (the main model), which also makes the browser list every model again
+// The × beside a purpose's model: empties the field (the default model), which also makes the browser list every model again
 // (it only shows those that match what is typed). The key follows, as when the field is emptied by hand.
 (function () {
   if (typeof document === "undefined") return;

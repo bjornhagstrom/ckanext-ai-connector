@@ -1,7 +1,19 @@
 {% extends "admin/base.html" %}
 
+{%- macro purpose_test_summary(purpose_tests) -%}
+  {#- What "Test all purposes" or one extension's test answered: one line; each row says what it answered. -#}
+  {% set failed = purpose_tests.values() | rejectattr('success') | list %}
+  {% if not purpose_tests %}
+    <div class="alert alert-info" role="status">{{ _('No installed extension names a purpose, so there was nothing to test.') }}</div>
+  {% elif failed %}
+    <div class="alert alert-danger" role="status">{{ _('{failed} of {count} purposes did not answer. See the rows below.').format(failed=failed | length, count=purpose_tests | length) }}</div>
+  {% else %}
+    <div class="alert alert-success" role="status">{{ ungettext('The purpose answered. Nothing was saved.', 'All {count} purposes answered. Nothing was saved.', purpose_tests | length).format(count=purpose_tests | length) }}</div>
+  {% endif %}
+{%- endmacro -%}
+
 {% set labels = {
-  'model': _('Main model'),
+  'model': _('Default model'),
   'api_key_env': _('API key'),
   'timeout_seconds': _('Time limit for an ordinary call, seconds'),
   'page_read_timeout_seconds': _('Time limit for reading a web page, seconds'),
@@ -16,7 +28,7 @@
   {% set row = by_name[name] %}
   {% if row.saved and row.default %}
     {# Only when it matters: the server has a value of its own, and this one goes before it. #}
-    <small class="form-text text-muted d-block">{{ _('Applies instead of the server\'s value: {value}').format(value=row.default) }}</small>
+    <small class="form-text text-muted d-block">{{ _('Set on this page. Without the setting on this page, the server\'s setting applies: {value}').format(value=row.default) }}</small>
   {% endif %}
   {% for e in errors[name] or [] %}<span class="error-block">{{ e }}</span>{% endfor %}
 {% endmacro %}
@@ -179,7 +191,7 @@
           {% for provider, group in suggestions | groupby('provider') %}
             <optgroup label="{{ service_labels.get(provider, provider) }}" data-provider="{{ provider }}">
               {% for s in group %}
-                <option value="{{ s.model }}" {% if s.model == chosen_model %}selected{% endif %}>{{ s.model }}{% if s.page_read %} – {{ _('can read web pages itself') }}{% endif %}</option>
+                <option value="{{ s.model }}"{% if s.retires %} data-retires="{{ s.retires }}"{% endif %} {% if s.model == chosen_model %}selected{% endif %}>{{ s.model }}{% if s.page_read %} – {{ _('can read web pages itself') }}{% endif %}{% if s.retires %} – {{ _('retires on {date}').format(date=s.retires) }}{% endif %}</option>
               {% endfor %}
             </optgroup>
           {% endfor %}
@@ -192,6 +204,7 @@
       {% endif %}
       <input class="form-control" id="ai_model" name="model" value="{{ chosen_model }}" required
              autocomplete="off" data-provider-keys="{{ h.dump_json(provider_keys) }}">
+      {% if model_retired %}<small class="form-text text-danger d-block" data-model-retired>{{ _('The service retired this model on {date}: choose another one, test the connection and save.').format(date=model_retired) }}</small>{% endif %}
       <small class="form-text text-muted">
         {% if recommended %}<strong>{{ _('A suggested model is chosen: check it, then test the connection and save.') }}</strong>{% endif %}
         {{ _('The list holds the models for the services whose key is set. A newer model that is not in the list can be written in full under “Other model”, as the service, a slash and the model, for example gemini/gemini-3.5-flash-lite. Try it with “Test the connection”.') }}
@@ -252,33 +265,24 @@
   {% endif %}
 
   {#- Models for different purposes (API 2): an extension names what it uses the AI for, and each purpose may get a model
-      of its own. Empty: the main model above. The key follows the model's service unless another is chosen. The heading is
+      of its own. Empty: the default model above. The key follows the model's service unless another is chosen. The heading is
       there also without any purpose, so that a sysadmin knows the possibility exists. -#}
   {% set chosen_any = purpose_rows | selectattr('model') | list or purpose_rows | selectattr('broken') | list %}
   {% set many_groups = (purpose_rows | map(attribute='consumer') | unique | list | length) > 1 %}
   <details class="mb-3 border rounded p-3 mt-4" id="purposes" {% if chosen_any or purpose_errors or purpose_tests is not none or purposes_saved or (test and test.purpose) %}open{% endif %}>
     <summary class="h5 mb-0" style="cursor: pointer">{{ _('Models for different purposes') }}</summary>
     <div class="mt-3">
-      <p class="text-muted">{{ _('An extension can use the AI for several things. Each can have a model of its own, for example a fast, inexpensive one for translation and a stronger one for reviews. Leave a model empty to use the main model above. The key is the one for the model\'s service, unless you choose another; it is never sent to another service.') }}
-        {% if purpose_rows and purpose_rows[0].main_model %}{{ _('The main model is now {model}.').format(model=purpose_rows[0].main_model) }}{% endif %}</p>
-      <p class="text-muted">{{ _('An extension that offers this lists its purposes here. An extension that does not uses the main model, and is not listed.') }}</p>
+      <p class="text-muted">{{ _('An extension can use the AI for several things. Each can have a model of its own, for example a fast, inexpensive one for translation and a stronger one for reviews. Leave a model empty to use the default model above. The key is the one for the model\'s service, unless you choose another; it is never sent to another service.') }}
+        {% if purpose_rows and purpose_rows[0].default_model %}{{ _('The default model is now {model}.').format(model=purpose_rows[0].default_model) }}{% endif %}</p>
+      <p class="text-muted">{{ _('An extension that offers this lists its purposes here. An extension that does not offer it uses the default model and is not listed.') }}</p>
       {% if purposes_saved %}<div class="alert alert-success" role="status">{{ _('The models for the purposes are saved and apply now.') }}</div>{% endif %}
       {% if not purpose_rows %}<p class="mb-0"><em>{{ _('No installed extension offers purposes of its own yet.') }}</em></p>
-      {% elif first_time %}<p class="mb-0"><em>{{ _('Set up the main model above first; then a model can be chosen for each purpose.') }}</em></p>{% endif %}
-      {% if purpose_tests is not none %}
-        {#- "Test all purposes": one line over the rows; each row says what it answered. -#}
-        {% set failed = purpose_tests.values() | rejectattr('success') | list %}
-        {% if not purpose_tests %}
-          <div class="alert alert-info" role="status">{{ _('No installed extension names a purpose, so there was nothing to test.') }}</div>
-        {% elif failed %}
-          <div class="alert alert-danger" role="status">{{ _('{failed} of {count} purposes did not answer. See the rows below.').format(failed=failed | length, count=purpose_tests | length) }}</div>
-        {% else %}
-          <div class="alert alert-success" role="status">{{ _('All {count} purposes answered. Nothing was saved.').format(count=purpose_tests | length) }}</div>
-        {% endif %}
-      {% endif %}
+      {% elif first_time %}<p class="mb-0"><em>{{ _('Set up the default model above first; then a model can be chosen for each purpose.') }}</em></p>{% endif %}
+      {% if purpose_tests is not none and not tested_consumer %}{{ purpose_test_summary(purpose_tests) }}{% endif %}
       {% if purpose_rows and not first_time %}
       <datalist id="ai-purpose-models">
-        {% for s in suggestions %}<option value="{{ s.model }}"></option>{% endfor %}
+        {#- Firefox shows an option's text instead of its value, so the text names the model too. -#}
+        {% for s in suggestions %}<option value="{{ s.model }}">{% if s.retires %}{{ s.model }} – {{ _('retires on {date}').format(date=s.retires) }}{% endif %}</option>{% endfor %}
       </datalist>
       <form method="post" action="{{ h.url_for('ai_connector.settings_page') }}" id="purposes-form"
             data-api-base="{{ 'yes' if api_base else '' }}" data-provider-keys="{{ h.dump_json(provider_keys) }}">
@@ -287,12 +291,13 @@
         <button type="submit" tabindex="-1" aria-hidden="true" style="position: absolute; left: -9999px;">{{ _('Save the models for the purposes') }}</button>
         {% for consumer, rows in purpose_rows | groupby('consumer') %}
           {% set own = rows | selectattr('model') | list + rows | selectattr('broken') | list %}
-          <fieldset class="mb-3">
+          <fieldset class="mb-3" id="purpose-group.{{ consumer }}">
             <legend class="h6">{{ rows[0].consumer_name }}
               <small class="text-muted fw-normal ms-2">{{ _('Models of their own: {own} of {count}').format(own=own | length, count=rows | length) }}</small></legend>
             {% if many_groups %}
               <button class="btn btn-default btn-secondary btn-sm mb-2" type="submit" name="purposes_test_all" value="{{ consumer }}">{{ _('Test the purposes of {extension}').format(extension=rows[0].consumer_name) }}</button>
             {% endif %}
+            {% if purpose_tests is not none and tested_consumer == consumer %}{{ purpose_test_summary(purpose_tests) }}{% endif %}
             {% for row in rows %}
               {% set model_field = 'purpose_model.' ~ row.id %}
               {% set key_field = 'purpose_key.' ~ row.id %}
@@ -301,8 +306,8 @@
               <div class="row g-2 align-items-start mb-3" id="purpose-row.{{ row.id }}">
                 <div class="col-12"><label class="form-label mb-0" for="{{ model_field }}">{{ row.label }}</label>
                   {% if not row.declared %}<small class="text-warning ms-2">{{ _('No installed extension uses this purpose now. Empty the model to remove the choice.') }}</small>
-                  {% elif row.model or row.broken %}<small class="text-muted ms-2">{{ _('A model of its own') }}</small>
-                  {% else %}<small class="text-muted ms-2">{{ _('Uses the main model') }}{% if row.main_model %} ({{ row.main_model }}){% endif %}</small>{% endif %}
+                  {% elif row.model or row.broken %}<small class="text-muted ms-2">{{ _('A model of its own') }}{% if row.model %} ({{ row.model }}){% endif %}</small>
+                  {% else %}<small class="text-muted ms-2">{{ _('Uses the default model') }}{% if row.default_model %} ({{ row.default_model }}){% endif %}</small>{% endif %}
                   {#- The status above is what is saved; when the field says something else, the row says so (the script keeps it up to date). -#}
                   <small class="text-warning fw-bold ms-2" data-purpose-unsaved="{{ model_field }}" {% if shown_model == row.model %}hidden{% endif %}>{{ _('Changed, not saved') }}</small>
                   {% set tried = (purpose_tests or {}).get(row.id) %}
@@ -324,10 +329,10 @@
                   <div class="input-group">
                     <input class="form-control" id="{{ model_field }}" name="{{ model_field }}" value="{{ shown_model }}" data-saved="{{ row.model }}"
                            list="ai-purpose-models" autocomplete="off" data-purpose-key="{{ key_field }}"
-                           placeholder="{{ _('The main model') }}">
+                           placeholder="{{ _('The default model') }}">
                     {#- The browser's list shows only the models that match what is in the field: emptying it shows them all. -#}
                     <button class="btn btn-default btn-outline-secondary" type="button" data-purpose-clear="{{ model_field }}"
-                            title="{{ _('Empty the field: the main model, and every model in the list') }}"
+                            title="{{ _('Empty the field: the default model, and every model in the list') }}"
                             aria-label="{{ _('Empty the model for {purpose}').format(purpose=row.label) }}">×</button>
                   </div>
                   {% if row.broken %}<small class="text-danger d-block">{{ _('The saved choice cannot be read. Choose the model again.') }}</small>{% endif %}
@@ -377,8 +382,9 @@
     {{ h.csrf_input() }}<input type="hidden" name="step" value="add_custom_key">
   </form>
   {% if purpose_errors or purpose_tests is not none or focus_row %}
-    {#- Back to where the button was: the row for its own Test (also with an error), else the top of the section. -#}
-    <script>(function () { var box = document.getElementById({{ ('purpose-row.' ~ focus_row if focus_row else 'purposes') | tojson }}); if (box && box.scrollIntoView) box.scrollIntoView({ block: {{ ('center' if focus_row else 'start') | tojson }} }); })();</script>
+    {#- Back to where the button was: the row for its own Test (also with an error), the extension for its test, else the
+        top of the section. -#}
+    <script>(function () { var box = document.getElementById({{ ('purpose-row.' ~ focus_row if focus_row else 'purpose-group.' ~ tested_consumer if tested_consumer else 'purposes') | tojson }}); if (box && box.scrollIntoView) box.scrollIntoView({ block: {{ ('center' if focus_row else 'start') | tojson }} }); })();</script>
   {% endif %}
   {% if purposes_saved %}
     {#- The confirmation is for this one visit: a reload or a bookmark should not say it again. -#}

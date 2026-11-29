@@ -23,9 +23,9 @@ def _purpose_rows():
     names = set(stored)
     for consumer, declared in purposes.declared().items():
         names.update((consumer, purpose) for purpose in declared)
-    main_model = ""
+    default_model = ""
     try:
-        main_model = ConnectionSettings.in_use().model
+        default_model = ConnectionSettings.in_use().model
     except Exception:
         pass
     rows = []
@@ -35,7 +35,7 @@ def _purpose_rows():
                      "label": purposes.label(consumer, purpose), "consumer_name": purposes.consumer_name(consumer),
                      "declared": purpose in purposes.declared().get(consumer, {}),
                      "model": row.get("model", ""), "api_key_env": row.get("api_key_env", ""),
-                     "broken": bool(row.get("broken")), "main_model": main_model,
+                     "broken": bool(row.get("broken")), "default_model": default_model,
                      # The saved key is the one the model's service would get anyway: the form shows "the model's
                      # service's key", so that changing the model to another service changes the key with it.
                      "key_follows_model": bool(row.get("model")) and row.get("api_key_env") == _purpose_key(row.get("model", ""), "")})
@@ -44,14 +44,14 @@ def _purpose_rows():
 
 def _purpose_key(model, chosen):
     """The key for a purpose's model: the one chosen in the form, else the model's own service's key, else (with an AI
-    server of one's own) the main connection's key, else "" (there is none: the row says so, and nothing is sent). Save and
+    server of one's own) the default connection's key, else "" (there is none: the row says so, and nothing is sent). Save and
     Test both use this, so a test never falls back on a key that was not chosen for the row."""
     if chosen:
         return chosen
     if not model:
         return ""
     if settings.value("api_base"):
-        # Every call goes to the AI server of one's own: the main connection's key is the one meant for it, not a known
+        # Every call goes to the AI server of one's own: the default connection's key is the one meant for it, not a known
         # service's key that happens to be set (it would be sent to that server).
         return settings.value("api_key_env")
     from ckanext.ai_connector.connection import routed_service
@@ -81,6 +81,7 @@ def settings_page():
     here = "ai_connector.settings_page"
     form = {row["name"]: row["value"] for row in settings.overview()}
     errors, test, confirm_reset, purpose_tests, focus_row = {}, None, False, None, ""
+    tested_consumer = ""   # "Test the purposes of <extension>": its answer is shown at that extension
     if toolkit.request.method == "POST":
         submitted = {name: (toolkit.request.form.get(name) or "").strip() for name in settings.FIELDS}
         step = toolkit.request.form.get("step")
@@ -172,7 +173,7 @@ def settings_page():
             model_name = (toolkit.request.form.get("purpose_model." + row_id) or "").strip() if row else ""
             key_name = _purpose_key(model_name, (toolkit.request.form.get("purpose_key." + row_id) or "").strip())
             if row and model_name and not key_name:
-                # No key for this model's service: say so, and send nothing (never the main connection's key instead).
+                # No key for this model's service: say so, and send nothing (never the default connection's key instead).
                 errors = {"purpose." + row_id: [_("Choose the API key for this model.")]}
             elif row and model_name:
                 try:
@@ -182,10 +183,10 @@ def settings_page():
                 except toolkit.ValidationError as error:
                     errors = {"purpose." + row_id: [v for values in error.error_dict.values() for v in values]}
             elif row and row["broken"]:
-                # The saved choice cannot be read: the purpose is refused in use, so the test says so, not the main model.
+                # The saved choice cannot be read: the purpose is refused in use, so the test says so, not the default model.
                 errors = {"purpose." + row_id: [purposes.broken_reason(row["consumer"], row["purpose"])]}
             elif row:
-                # An empty field is the main model: that is what the purpose uses, so that is what is tested.
+                # An empty field is the default model: that is what the purpose uses, so that is what is tested.
                 test = toolkit.get_action("ai_connector_test")(context, {})
                 test["purpose"] = row["label"]
                 test["purpose_id"] = row_id
@@ -196,10 +197,11 @@ def settings_page():
             for row in _purpose_rows():
                 model_name = (toolkit.request.form.get("purpose_model." + row["id"]) or "").strip()
                 if row["broken"] and not model_name:
-                    continue   # the saved choice is tested as it is used: refused, not the main model
+                    continue   # the saved choice is tested as it is used: refused, not the default model
                 choices[row["id"]] = {"model": model_name, "api_key_env": _purpose_key(
                     model_name, (toolkit.request.form.get("purpose_key." + row["id"]) or "").strip())}
             only = toolkit.request.form.get("purposes_test_all")
+            tested_consumer = "" if only == "1" else (only or "")
             purpose_tests = {"%s.%s" % (r["consumer"], r["purpose"]): r
                              for r in toolkit.get_action("ai_connector_test_purposes")(
                                  context, {"choices": choices, "consumer": None if only == "1" else only})}
@@ -278,6 +280,8 @@ def settings_page():
         "first_time": first_time,
         "can_store_keys": keys.can_store_keys(),
         "suggestions": suggestions,
+        # The saved model past its retirement date: the list leaves it out, so the page says why.
+        "model_retired": _past(keys.retirement_date(form.get("model") or "")),
         "recommended": recommended,
         "provider_keys": keys.PROVIDER_KEYS,
         "library_version": keys.library_version(),
@@ -285,7 +289,15 @@ def settings_page():
         "purpose_rows": _purpose_rows(),
         "purpose_errors": any(name.startswith("purpose.") for name in errors),
         "purpose_tests": purpose_tests,
+        "tested_consumer": tested_consumer,
         "purposes_saved": toolkit.request.args.get("saved") == "purposes",
         "focus_row": focus_row,
         "submitted_purposes": dict(toolkit.request.form) if toolkit.request.method == "POST" else {},
     })
+
+
+def _past(date):
+    """``date`` (YYYY-MM-DD) when it is today or earlier, else ""."""
+    import datetime
+
+    return date if date and date <= datetime.date.today().isoformat() else ""

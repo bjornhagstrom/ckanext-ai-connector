@@ -18,6 +18,7 @@ without making stored keys unreadable.
 """
 
 import base64
+import datetime
 import json
 import logging
 import os
@@ -303,9 +304,12 @@ def library_version():
 # The model suggested first for a service when nothing is chosen yet: a fast, inexpensive model, the first one LiteLLM's
 # catalogue has. Fast matters: a model that thinks long (gemini-3.5-flash took over 30 s for the connection test on a
 # server, 2026-11-19) runs into the time limit. A suggestion only: the sysadmin sees it and saves it, or chooses another.
+# Days ahead within which a model being retired is not suggested.
+RETIRING_SOON_DAYS = 30
+
 RECOMMENDED_MODELS = {
     "gemini": ("gemini/gemini-3.5-flash-lite", "gemini/gemini-2.5-flash-lite", "gemini/gemini-flash-lite-latest"),
-    "anthropic": ("anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-5"),
+    "anthropic": ("anthropic/claude-haiku-5-5", "anthropic/claude-haiku-4-5"),
     "openai": ("openai/gpt-5-mini", "openai/gpt-4.1-mini", "openai/gpt-4o-mini"),
     "mistral": ("mistral/mistral-small-latest", "mistral/mistral-medium-latest"),
 }
@@ -316,8 +320,33 @@ def recommended_model(suggestions, key_env=""):
     if the list has it. Never a model of another service (the chosen key would go to it), and nothing for a service without
     a preference (the first model in alphabetical order is not a recommendation)."""
     provider = next((p for p, env in PROVIDER_KEYS.items() if env == key_env), None)
-    listed = {row["model"] for row in suggestions if row["provider"] == provider}
-    return next((model for model in RECOMMENDED_MODELS.get(provider, ()) if model in listed), "")
+    rows = {row["model"]: row for row in suggestions if row["provider"] == provider}
+    preferred = [model for model in RECOMMENDED_MODELS.get(provider, ()) if model in rows]
+    # A model without a retirement date first. Then one whose date is far enough ahead: a model close to its date may
+    # already be closed to some accounts (claude-sonnet-4-5 gave 404 four days before its date, 2026-11-26), but
+    # LiteLLM gives dates up to a year ahead for current models (all of OpenAI's preferences, 2026-11-26).
+    soon = (datetime.date.today() + datetime.timedelta(days=RETIRING_SOON_DAYS)).isoformat()
+    return (next((m for m in preferred if not rows[m].get("retires")), "")
+            or next((m for m in preferred if rows[m]["retires"] > soon), ""))
+
+
+def retirement_date(model):
+    """The date LiteLLM's catalogue gives for retiring ``model`` (``YYYY-MM-DD``), or "" when it gives none."""
+    try:
+        import litellm
+    except ImportError:
+        return ""
+    provider, _slash, name = (model or "").partition("/")
+    info = litellm.model_cost.get(model) or litellm.model_cost.get(name) or {}
+    if info.get("litellm_provider") not in (None, provider):
+        return ""
+    return _iso_date(info.get("deprecation_date"))
+
+
+def _iso_date(value):
+    """A catalogue date as YYYY-MM-DD, or "" (the catalogue's sample row says "date when … in the format YYYY-MM-DD")."""
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else ""
 
 
 def key_services():
@@ -330,12 +359,16 @@ def key_services():
 
 def model_suggestions():
     """Text models from LiteLLM's own catalogue (it ships with the library, no network call), for the providers whose key is
-    set. The field stays free text: the catalogue lags behind new models until LiteLLM is updated."""
+    set. The field stays free text: the catalogue lags behind new models until LiteLLM is updated.
+
+    The catalogue gives the date a model is retired (``deprecation_date``): a model past it is left out, and one with a
+    date ahead gets it as ``retires``, so that the page can say so."""
     try:
         import litellm
     except ImportError:
         return []
     usable = {provider for provider, env in PROVIDER_KEYS.items() if env in allowed_key_envs() and effective_key(env)}
+    today = datetime.date.today().isoformat()
     found = {}
     for name, info in litellm.model_cost.items():
         provider = info.get("litellm_provider")
@@ -344,9 +377,12 @@ def model_suggestions():
         model_name = name if name.startswith(provider + "/") else "%s/%s" % (provider, name)
         if any(word in model_name for word in _NOT_FOR_TEXT):
             continue
+        retires = _iso_date(info.get("deprecation_date"))
+        if retires and retires <= today:
+            continue
         # Can it read a web page itself: Gemini's URL context, or Claude's web fetch (a server tool: LiteLLM's catalogue only
         # says the model can use Anthropic's web tools).
-        found[model_name] = {"model": model_name, "provider": provider,
+        found[model_name] = {"model": model_name, "provider": provider, "retires": retires,
                              "page_read": bool(info.get("supports_url_context")
                                                or (provider == "anthropic" and info.get("supports_web_search")))}
     return sorted(found.values(), key=lambda row: row["model"])

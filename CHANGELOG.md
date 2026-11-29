@@ -5,6 +5,22 @@ is based on Keep a Changelog, and the project follows Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+### Changed
+
+- **The model list leaves out models LiteLLM's catalogue gives as retired, and marks those with a retirement date ahead**
+  ("retires on 2026-11-30"). The suggested model is one without a date, or else one whose date is more than 30 days
+  ahead; a saved model past its date gets a warning. Claude Haiku 5.5 is now the suggestion for Anthropic, before
+  Haiku 4.5; Sonnet 4.5, which is being retired, is no longer suggested.
+- A purpose with a model of its own shows which model, as one using the default model does.
+- A setting saved on the page says so, and which server value applies without it, instead of "Applies instead of the
+  server's value".
+- The connection's model is called *Default model* (in Swedish *Standardmodell*), not *Main model*: it is the model a
+  purpose uses when none is chosen for it, and not necessarily the strongest. The API is unchanged: `describe()` and
+  `ai_connector_test_purposes` still give `source: "main"` for it.
+- With several extensions, *Test the purposes of <extension>* answers under that extension's button, and the page returns there.
+
 ## [0.3.0] - 2026-11-21
 
 ### Added

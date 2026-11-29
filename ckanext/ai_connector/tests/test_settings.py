@@ -1,6 +1,7 @@
 """The settings, the keys, the page, the actions and the command, in CKAN."""
 
 import base64
+import datetime
 import hashlib
 
 import pytest
@@ -460,9 +461,9 @@ def test_the_page_offers_the_server_s_values_only_for_what_the_server_has_and_re
     app.post("/ckan-admin/ai", data=form, headers=headers)
     settings.forget_rows()
     page = " ".join(app.get("/ckan-admin/ai", headers=headers).body.split())
-    assert "Applies instead of the server's value: gemini/server-value" in page or \
-        "Applies instead of the server&#39;s value: gemini/server-value" in page
-    assert 'value="reset"' in page and "For: Main model" in page and "For: Main model," not in page   # the time limit has no server value
+    assert "Set on this page. Without the setting on this page, the server's setting applies: gemini/server-value" in page or \
+        "Set on this page. Without the setting on this page, the server&#39;s setting applies: gemini/server-value" in page
+    assert 'value="reset"' in page and "For: Default model" in page and "For: Default model," not in page   # the time limit has no server value
 
     page = " ".join(app.post("/ckan-admin/ai", data={"step": "reset"}, headers=headers).body.split())
     settings.forget_rows()
@@ -677,5 +678,66 @@ def test_nothing_here_names_another_extension():
     root = pathlib.Path(actions.__file__).parent
     for path in root.rglob("*"):
         if path.is_file() and path.suffix in (".py", ".html", ".js", ".yaml", ".po") and "tests" not in path.parts:
-            assert "metadata_assistant" not in path.read_text(encoding="utf-8"), path
-            assert "metadata-assistant" not in path.read_text(encoding="utf-8"), path
+            text = path.read_text(encoding="utf-8")
+            for name in ("ai_metadata", "ai-metadata", "metadata_assistant", "metadata-assistant", "ai_translation"):
+                assert name not in text, (path, name)
+
+
+def test_a_retired_model_is_left_out_and_one_being_retired_is_marked_and_never_recommended(monkeypatch):
+    # Browser test 2026-11-26: anthropic/claude-sonnet-4-5 was listed and suggested, but answered 404 (retires 2026-11-30).
+    import litellm
+
+    chat = {"litellm_provider": "anthropic", "mode": "chat", "supports_response_schema": True}
+    monkeypatch.setattr(litellm, "model_cost", {
+        "anthropic/claude-gone": dict(chat, deprecation_date="2020-01-01"),
+        "anthropic/claude-haiku-4-5": dict(chat, deprecation_date="2999-12-31"),
+        "anthropic/claude-haiku-5-5": dict(chat),
+    })
+    monkeypatch.setattr(keys, "allowed_key_envs", lambda: {"ANTHROPIC_API_KEY"})
+    monkeypatch.setattr(keys, "effective_key", lambda env: "set")
+    rows = {row["model"]: row for row in keys.model_suggestions()}
+    assert set(rows) == {"anthropic/claude-haiku-4-5", "anthropic/claude-haiku-5-5"}
+    assert rows["anthropic/claude-haiku-4-5"]["retires"] == "2999-12-31" and rows["anthropic/claude-haiku-5-5"]["retires"] == ""
+    assert keys.recommended_model(list(rows.values()), "ANTHROPIC_API_KEY") == "anthropic/claude-haiku-5-5"
+    del rows["anthropic/claude-haiku-5-5"]   # only one being retired, far ahead: it is still the suggestion
+    assert keys.recommended_model(list(rows.values()), "ANTHROPIC_API_KEY") == "anthropic/claude-haiku-4-5"
+    soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+    rows["anthropic/claude-haiku-4-5"]["retires"] = soon   # but not when its date is close
+    assert keys.recommended_model(list(rows.values()), "ANTHROPIC_API_KEY") == ""
+    assert keys._iso_date("date when the model becomes deprecated in the format YYYY-MM-DD") == ""   # the sample row
+
+
+def test_every_service_with_preferences_gets_a_suggestion_from_the_installed_catalogue(monkeypatch):
+    """With the real catalogue and its retirement dates: each service in RECOMMENDED_MODELS gets a suggestion. Check the
+    names when LiteLLM is raised (browser test 2026-11-26: the list still had a model being retired)."""
+    monkeypatch.setattr(keys, "allowed_key_envs", lambda: set(keys.PROVIDER_KEYS.values()))
+    monkeypatch.setattr(keys, "effective_key", lambda env: "set")
+    rows = keys.model_suggestions()
+    for provider in keys.RECOMMENDED_MODELS:
+        assert keys.recommended_model(rows, keys.PROVIDER_KEYS[provider]), provider
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "601", "abc", ""])
+def test_the_server_refuses_a_time_limit_the_browser_would_have_stopped(people, value):
+    # The page's number field stops 0 and text before they are sent (browser test 2026-11-26); the server checks too.
+    _fresh_config_cache()
+    with pytest.raises(toolkit.ValidationError) as error:
+        settings.save({"user": people["sysadmin"]["name"]}, {"timeout_seconds": value})
+    assert "timeout_seconds" in error.value.error_dict
+
+
+@pytest.mark.ckan_config(P + "model", "anthropic/claude-gone")
+@pytest.mark.ckan_config(P + "api_key_env", "ANTHROPIC_API_KEY")
+def test_a_saved_model_past_its_retirement_date_is_named_on_the_page(people, app, monkeypatch):
+    import litellm
+
+    _fresh_config_cache()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)   # with a key the page shows the form, not the first-time text
+    monkeypatch.setitem(litellm.model_cost, "anthropic/claude-gone",
+                        {"litellm_provider": "anthropic", "mode": "chat", "deprecation_date": "2020-01-01"})
+    token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
+    page = app.get("/ckan-admin/ai", headers={"Authorization": token}).body
+    assert "data-model-retired" in page and "2020-01-01" in page
+    monkeypatch.setitem(litellm.model_cost, "anthropic/claude-gone",
+                        {"litellm_provider": "anthropic", "mode": "chat", "deprecation_date": "2999-01-01"})
+    assert "data-model-retired" not in app.get("/ckan-admin/ai", headers={"Authorization": token}).body

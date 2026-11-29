@@ -14,7 +14,7 @@ P = settings.PREFIX
 pytestmark = [
     pytest.mark.ckan_config("ckan.plugins", "ai_connector"),
     pytest.mark.ckan_config("SECRET_KEY", "a-portal-secret-for-the-tests"),
-    pytest.mark.ckan_config(P + "model", "gemini/main-model"),
+    pytest.mark.ckan_config(P + "model", "gemini/default-model"),
     pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY"),
     pytest.mark.usefixtures("with_plugins", "clean_db"),
 ]
@@ -39,8 +39,8 @@ def _seen_key(current):
 
 def test_the_api_version_grows_and_old_consumers_are_unchanged():
     assert api.API_VERSION == 3 and api.unavailable_reason(min_api=3) is None
-    assert api.client("my_extension").model == "gemini/main-model"
-    assert api.client("my_extension", purpose="translate").model == "gemini/main-model"   # nothing chosen: the main one
+    assert api.client("my_extension").model == "gemini/default-model"
+    assert api.client("my_extension", purpose="translate").model == "gemini/default-model"   # nothing chosen: the default one
 
 
 def test_a_model_chosen_for_a_purpose_comes_with_its_own_services_key():
@@ -49,7 +49,7 @@ def test_a_model_chosen_for_a_purpose_comes_with_its_own_services_key():
     assert chosen.model == "anthropic/claude-haiku-4-5" and _seen_key(chosen) == "an-anthropic-key-from-the-server"
     assert chosen.timeout_seconds == ConnectionSettings.in_use().timeout_seconds   # the connection's time limits
     assert api.describe("my_extension", "translate")["service"] == "anthropic"
-    assert api.describe("my_extension", "review")["model"] == "gemini/main-model"
+    assert api.describe("my_extension", "review")["model"] == "gemini/default-model"
     assert api.client("my_extension", purpose="translate").model == "anthropic/claude-haiku-4-5"
 
 
@@ -67,7 +67,7 @@ def test_a_key_of_another_service_is_refused_when_saved_and_before_a_call():
     assert any(c["key"] == "ai_purpose" and c["status"] == checks.ERROR for c in checks.run_checks())
 
 
-def test_a_choice_that_cannot_be_read_is_refused_not_replaced_by_the_main_connection():
+def test_a_choice_that_cannot_be_read_is_refused_not_replaced_by_the_default_connection():
     settings.write_row(purposes.row_key("my_extension", "review"), "not json")
     with pytest.raises(api.AIConfigurationError) as caught:
         api.client("my_extension", purpose="review")
@@ -80,7 +80,7 @@ def test_a_removed_key_makes_the_purpose_refuse(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     with pytest.raises(api.AIConfigurationError):
         api.client("my_extension", purpose="translate")
-    assert api.client("my_extension", purpose="review").model == "gemini/main-model"
+    assert api.client("my_extension", purpose="review").model == "gemini/default-model"
 
 
 def test_a_key_entered_on_the_page_is_used_for_the_purpose(monkeypatch):
@@ -88,7 +88,7 @@ def test_a_key_entered_on_the_page_is_used_for_the_purpose(monkeypatch):
     keys.store_key("ANTHROPIC_API_KEY", "sk-ant-a-key-entered-on-the-page-0042")
     purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
     assert _seen_key(ConnectionSettings.for_purpose("my_extension", "translate")) == "sk-ant-a-key-entered-on-the-page-0042"
-    assert _seen_key(ConnectionSettings.in_use()) == "a-gemini-key-from-the-server"   # the main key is untouched
+    assert _seen_key(ConnectionSettings.in_use()) == "a-gemini-key-from-the-server"   # the default key is untouched
 
 
 def test_an_empty_model_forgets_the_choice_and_names_are_checked():
@@ -119,7 +119,7 @@ def test_the_fake_fixture_takes_a_model_per_purpose(ai_connector_fake):
     assert api.describe("my_extension", "translate")["source"] == "purpose" and api.describe()["source"] == "main"
 
 
-# --- after ckan-reviewer 2026-11-20 -------------------------------------------------------------------------------------
+# --- after the review of 2026-11-20 -------------------------------------------------------------------------------------
 
 def test_a_key_name_outside_the_allowlist_is_never_read_for_a_purpose(monkeypatch):
     monkeypatch.setenv("SOME_OTHER_SECRET", "must-never-leave")
@@ -149,11 +149,11 @@ def test_names_that_would_not_fit_in_a_row_are_refused():
     assert "must" not in (api.unavailable_reason(consumer="my_extension", purpose="Not.A.Name") or "must")
 
 
-def test_a_purpose_with_its_own_model_works_while_the_main_connection_has_none(ckan_config, monkeypatch):
+def test_a_purpose_with_its_own_model_works_while_the_default_connection_has_none(ckan_config, monkeypatch):
     monkeypatch.setitem(ckan_config, P + "model", "")
     settings.write_row(purposes.row_key("my_extension", "review"), "not json")
     found = [c["key"] for c in checks.run_checks()]
-    assert "ai_model" in found and "ai_purpose" in found   # the broken choice is reported also without a main model
+    assert "ai_model" in found and "ai_purpose" in found   # the broken choice is reported also without a default model
     purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
     assert api.is_ready(consumer="my_extension", purpose="translate")
     assert not api.is_ready() and not api.is_ready(consumer="my_extension", purpose="other")
@@ -179,7 +179,7 @@ def test_the_page_lists_the_declared_purposes_and_saves_a_model_with_its_service
     assert purposes.choice("my_extension", "translate") == {"model": "anthropic/claude-haiku-4-5",
                                                             "api_key_env": "ANTHROPIC_API_KEY"}
     assert purposes.choice("my_extension", "review") is None
-    # Emptied again: the main model applies.
+    # Emptied again: the default model applies.
     app.post("/ckan-admin/ai", headers=headers, data={
         "step": "save_purposes", "purpose_model.my_extension.translate": "", "purpose_key.my_extension.translate": ""})
     settings.forget_rows()
@@ -223,9 +223,9 @@ def _post(app, headers, **rows):
     return app.post("/ckan-admin/ai", headers=headers, data=data).body
 
 
-def test_a_rows_test_never_falls_back_on_the_main_key(app, monkeypatch):
-    """ckan-reviewer 2026-11-20 (BLOCKER): a model whose service has no known key, the key left on "the model's service":
-    the test must say so and send nothing, not use the main connection's key."""
+def test_a_rows_test_never_falls_back_on_the_default_key(app, monkeypatch):
+    """Review 2026-11-20 (blocker): a model whose service has no known key, the key left on "the model's service":
+    the test must say so and send nothing, not use the default connection's key."""
     keys.add_custom_key("ACME_API_KEY", "a-key-for-acme-that-is-long-enough-0042", user="boss")
     settings.write_row(P + "api_key_env", "ACME_API_KEY")
     settings.write_row(P + "model", "ollama/acme-main")
@@ -272,7 +272,7 @@ def test_either_all_rows_are_saved_or_none(app):
 
 
 @pytest.mark.ckan_config(P + "api_base", "https://ai.example.org/v1")
-def test_with_an_own_ai_server_a_model_of_an_unknown_service_takes_the_main_key(app):
+def test_with_an_own_ai_server_a_model_of_an_unknown_service_takes_the_default_key(app):
     _post(app, _headers(), purpose_model__my_extension__translate="ollama/mistral",
           purpose_key__my_extension__translate="")
     settings.forget_rows()
@@ -291,7 +291,7 @@ def test_enter_saves_and_a_model_without_a_key_is_not_saved(app):
 
 
 @pytest.mark.ckan_config(P + "api_base", "https://ai.example.org/v1")
-def test_with_an_own_ai_server_the_main_key_is_taken_also_for_a_known_services_model(app):
+def test_with_an_own_ai_server_the_default_key_is_taken_also_for_a_known_services_model(app):
     _post(app, _headers(), purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
           purpose_key__my_extension__translate="")
     settings.forget_rows()
@@ -325,7 +325,7 @@ def test_describe_says_whether_a_purpose_has_a_model_of_its_own():
     purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
     assert api.describe("my_extension", "translate")["source"] == "purpose"
     assert api.describe("my_extension", "review")["source"] == "main"
-    # A choice that cannot be used is still the sysadmin's choice: not reported as the main model.
+    # A choice that cannot be used is still the sysadmin's choice: not reported as the default model.
     settings.write_row(purposes.row_key("my_extension", "review"), "not json")
     broken = api.describe("my_extension", "review")
     assert broken["model"] == "" and broken["source"] == "purpose"
@@ -341,7 +341,7 @@ def test_an_extension_can_give_its_name_for_the_page():
 def test_testing_all_purposes_calls_once_per_model_and_key_and_saves_nothing(monkeypatch):
     from ckan.tests import factories, helpers
 
-    # review and landing share the main model and key: one call for both; summary cannot be read: no call.
+    # review and landing share the default model and key: one call for both; summary cannot be read: no call.
     api.declare_purposes("my_extension", {"landing": "Landing pages", "summary": "Summaries"})
     purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
     settings.write_row(purposes.row_key("my_extension", "summary"), "not json")
@@ -360,10 +360,10 @@ def test_testing_all_purposes_calls_once_per_model_and_key_and_saves_nothing(mon
     monkeypatch.setattr(ConnectionSettings, "client", lambda self, consumer, **o: Client(self.model))
     found = helpers.call_action("ai_connector_test_purposes", {"user": factories.Sysadmin()["name"]})
     by_purpose = {r["purpose"]: r for r in found}
-    assert sorted(seen) == ["anthropic/claude-haiku-4-5", "gemini/main-model"]   # two calls for four purposes
+    assert sorted(seen) == ["anthropic/claude-haiku-4-5", "gemini/default-model"]   # two calls for four purposes
     for shared in ("review", "landing"):
         assert by_purpose[shared]["success"] and by_purpose[shared]["source"] == "main"
-        assert by_purpose[shared]["model"] == "gemini/main-model"
+        assert by_purpose[shared]["model"] == "gemini/default-model"
     assert not by_purpose["translate"]["success"] and by_purpose["translate"]["source"] == "purpose"
     assert "key" in by_purpose["translate"]["hint"]
     assert not by_purpose["summary"]["success"] and "Summaries" in by_purpose["summary"]["error"]
@@ -384,7 +384,7 @@ def test_the_page_shows_each_purposes_model_and_tests_them_all(app, monkeypatch)
     headers = _headers()
     page = app.get("/ckan-admin/ai", headers=headers).body
     assert "My extension" in page and "Models of their own: 1 of 2" in page
-    assert "Uses the main model (gemini/main-model)" in page and "A model of its own" in page
+    assert "Uses the default model (gemini/default-model)" in page and "A model of its own" in page
     calls = []
 
     class Client:
@@ -421,7 +421,7 @@ def test_testing_all_purposes_never_sends_a_key_to_another_services_model(monkey
     found = {r["purpose"]: r for r in helpers.call_action("ai_connector_test_purposes",
                                                           {"user": factories.Sysadmin()["name"]})}
     assert not found["translate"]["success"] and "GEMINI_API_KEY" in found["translate"]["error"]
-    assert sent == ["gemini/main-model"]   # only the review, with the main model
+    assert sent == ["gemini/default-model"]   # only the review, with the default model
 
 
 def test_the_page_says_so_when_there_is_no_purpose_to_test(app):
@@ -441,7 +441,7 @@ def test_testing_all_purposes_checks_typed_values_as_a_save_would_and_sends_noth
         "purpose_model.my_extension.translate": "anthropic/claude-haiku-4-5",
         "purpose_key.my_extension.translate": "GEMINI_API_KEY",            # another service's key
         "purpose_model.my_extension.review": "", "purpose_key.my_extension.review": ""}).body
-    assert calls == ["gemini/main-model"]   # only the review, on the main model
+    assert calls == ["gemini/default-model"]   # only the review, on the default model
     assert "1 of 2 purposes did not answer" not in page and "2 of 2 purposes did not answer" in page
 
 
@@ -450,7 +450,7 @@ def test_the_section_is_there_without_purposes_and_saving_comes_back_to_it(app):
     purposes._declared.clear()
     page = app.get("/ckan-admin/ai", headers=headers).body
     assert 'id="purposes"' in page and "No installed extension offers purposes of its own yet." in page
-    assert "Main model" in page
+    assert "Default model" in page
     api.declare_purposes("my_extension", {"translate": "Translation"})
     reply = app.post("/ckan-admin/ai", headers=headers, follow_redirects=False, data={
         "step": "save_purposes", "purpose_model.my_extension.translate": "anthropic/claude-haiku-4-5",
@@ -478,10 +478,15 @@ def test_with_several_extensions_each_has_its_own_test_button(app, monkeypatch):
     page = app.post("/ckan-admin/ai", headers=_headers(), data={
         "step": "save_purposes", "purposes_test_all": "other_extension", "purpose_model.other_extension.summary": "",
         "purpose_model.my_extension.translate": "", "purpose_model.my_extension.review": ""}).body
-    assert "All 1 purposes answered." in page and page.count("✓") == 1
+    assert "The purpose answered." in page and page.count("✓") == 1
+    # The answer is shown at that extension, and the page goes back there, not to the top of the section.
+    group, answer = page.index('id="purpose-group.other_extension"'), page.index("The purpose answered.")
+    following = page.find('id="purpose-group.', group + 1)
+    assert group < answer and (following == -1 or answer < following)
+    assert 'document.getElementById("purpose-group.other_extension")' in page
 
 
-def test_a_rows_test_with_an_empty_field_tests_the_main_model_on_the_row(app, monkeypatch):
+def test_a_rows_test_with_an_empty_field_tests_the_default_model_on_the_row(app, monkeypatch):
     seen = []
 
     def client(self, consumer, **options):
@@ -492,7 +497,7 @@ def test_a_rows_test_with_an_empty_field_tests_the_main_model_on_the_row(app, mo
     page = app.post("/ckan-admin/ai", headers=_headers(), data={
         "step": "save_purposes", "purpose_test": "my_extension.translate",
         "purpose_model.my_extension.translate": "", "purpose_key.my_extension.translate": ""}).body
-    assert seen == ["gemini/main-model"]
+    assert seen == ["gemini/default-model"]
     assert 'document.getElementById("purpose-row.my_extension.translate")' in page   # a working script, not &#34;
 
 
@@ -517,7 +522,7 @@ def test_a_row_says_when_its_field_differs_from_what_is_saved(app, monkeypatch):
 
 
 
-# --- after ckan-reviewer 2026-11-21 (second round) ----------------------------------------------------------------------
+# --- after the review of 2026-11-21 (second round) ----------------------------------------------------------------------
 
 def _sent(monkeypatch):
     """The real path (client and key not replaced); only the call to the service is stopped and recorded."""
@@ -553,11 +558,11 @@ def test_a_saved_choice_that_cannot_be_read_fails_also_with_an_empty_field(app, 
         "step": "save_purposes", "purposes_test_all": "1",
         "purpose_model.my_extension.translate": "", "purpose_key.my_extension.translate": "",
         "purpose_model.my_extension.review": "", "purpose_key.my_extension.review": ""}).body
-    assert "1 of 2 purposes did not answer" in page and sent == ["gemini/main-model"]
+    assert "1 of 2 purposes did not answer" in page and sent == ["gemini/default-model"]
     page = app.post("/ckan-admin/ai", headers=_headers(), data={
         "step": "save_purposes", "purpose_test": "my_extension.review",
         "purpose_model.my_extension.review": "", "purpose_key.my_extension.review": ""}).body
-    assert "cannot be read" in page and sent == ["gemini/main-model"]   # no call for the row's own Test
+    assert "cannot be read" in page and sent == ["gemini/default-model"]   # no call for the row's own Test
 
 
 def test_choices_of_the_wrong_shape_are_a_validation_error():
@@ -567,8 +572,8 @@ def test_choices_of_the_wrong_shape_are_a_validation_error():
         _test_all({"my_extension.translate": "gemini/x"})
 
 
-def test_before_any_key_the_section_says_to_set_up_the_main_model_first(app, monkeypatch):
+def test_before_any_key_the_section_says_to_set_up_the_default_model_first(app, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     page = app.get("/ckan-admin/ai", headers=_headers()).body
-    assert "Set up the main model above first" in page and 'name="purpose_model.my_extension.translate"' not in page
+    assert "Set up the default model above first" in page and 'name="purpose_model.my_extension.translate"' not in page

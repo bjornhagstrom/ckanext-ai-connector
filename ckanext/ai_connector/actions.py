@@ -87,11 +87,11 @@ def _try(current):
 
 
 def ai_connector_test_purposes(context, data_dict):
-    """Try the model every declared purpose uses: its own, or the main connection's. One small call per model and key
+    """Try the model every declared purpose uses: its own, or the default connection's. One small call per model and key
     (purposes that share them share the answer); nothing is saved. ``consumer`` limits it to one extension's purposes, and
     ``choices`` (``{"consumer.purpose": {"model", "api_key_env"}}``, the values typed on the page) are tried instead of
-    the saved ones; an empty model there is the main model. A list in the order of the page, each with ``consumer``,
-    ``purpose``, ``label``, ``source`` ("purpose" or "main") and the result of a test."""
+    the saved ones; an empty model there is the default model. A list in the order of the page, each with ``consumer``,
+    ``purpose``, ``label``, ``source`` ("purpose", or "main" for the default model) and the result of a test."""
     from ckanext.ai_connector import purposes
 
     toolkit.check_access("ai_connector_settings", context, data_dict)

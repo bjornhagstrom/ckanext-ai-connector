@@ -2,14 +2,14 @@
 
 A consumer names what it uses the AI for (``api.declare_purposes("my_extension", {"translate": _("Translation")})``) and
 asks for a client for one of them (``api.client("my_extension", purpose="translate")``). A sysadmin may choose, on the AI
-settings page, another model and key for that purpose; without a choice the purpose uses the main connection. Only the
+settings page, another model and key for that purpose; without a choice the purpose uses the default connection. Only the
 model and the key are chosen per purpose: the time limits and an own AI server (``api_base``) are the connection's.
 
 A choice is stored as one row in CKAN's ``system_info`` table, ``ckanext.ai_connector.purpose.<consumer>.<purpose>``, holding
 ``{"model": ..., "api_key_env": ...}``. The key itself stays where every key is (the server's environment, or the page's
 encrypted keys), so the rule that a known service's key only goes to that service's models (``pairing_error``) applies to a
-purpose's choice as to the main one: it is checked when the choice is saved and again before every call. A choice that can no
-longer be used (its key removed, its row unreadable) is refused, not replaced by the main connection: the sysadmin chose a
+purpose's choice as to the default one: it is checked when the choice is saved and again before every call. A choice that can no
+longer be used (its key removed, its row unreadable) is refused, not replaced by the default connection: the sysadmin chose a
 model for that purpose, and the setup checks say what is wrong.
 
 The declarations are kept per process (each web and job worker declares when its plugins load).
@@ -113,7 +113,7 @@ def _parse(raw):
 
 
 def choice(consumer: str, purpose: str) -> dict | None:
-    """The model and key chosen for a purpose, ``{"broken": True}`` for a row that cannot be read, or None (the main
+    """The model and key chosen for a purpose, ``{"broken": True}`` for a row that cannot be read, or None (the default
     connection applies)."""
     raw = settings.saved_row(row_key(consumer, purpose))
     if raw is None or not str(raw).strip():
@@ -134,7 +134,7 @@ def saved() -> list[dict]:
 
 
 def save(consumer: str, purpose: str, model: str, api_key_env: str) -> None:
-    """Store the model and key for a purpose; an empty model forgets the choice (the main connection applies). Raises
+    """Store the model and key for a purpose; an empty model forgets the choice (the default connection applies). Raises
     ``toolkit.Invalid`` with a sentence for the sysadmin when the model or key cannot be used together."""
     from ckan.plugins import toolkit
 
