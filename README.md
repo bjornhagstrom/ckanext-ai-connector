@@ -14,33 +14,40 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.1; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.2; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
 - CKAN 2.11 or 2.12.
 - Python 3.10 or later.
 - An account with an AI service that [LiteLLM](https://github.com/BerriAI/litellm) supports (for example Google Gemini,
-  Anthropic Claude, OpenAI, Mistral, Azure OpenAI), or an OpenAI-compatible AI server of your own.
+  Anthropic Claude, OpenAI, Mistral, Azure OpenAI), or an OpenAI-compatible AI server of your own. Only Gemini and
+  Claude models have been tested against the real service. **Have you run it with another service or your own
+  server?** Reports are welcome: open an [issue](https://github.com/bjornhagstrom/ckanext-ai-connector/issues) with the
+  service, the model and what worked or did not.
 - Nothing else: no Redis, no database tables of its own (settings and keys are stored in CKAN's `system_info` table).
 
 ## What a sysadmin gets
 
+- **One page for all AI extensions:** the service, the model, the API keys and the time limits, changed without a
+  restart.
+- **A model per purpose:** each kind of work an extension does can have a model of its own, also from another service:
+  a fast, inexpensive one for translation and a stronger one for reviews, say (see [Choosing a model](#choosing-a-model)).
+- **Keys kept safe:** stored encrypted, never shown again, and sent only to their own service (see
+  [Security](#security)).
+- **Tests before saving**, and setup checks that say what is missing.
+
 ### Two layers: the server's base settings and the page
 
-- **The server's base settings.** Whoever runs the server can give the portal a model, API keys (in environment
-  variables) and time limits in CKAN's configuration, as for any extension. That is a working connection on its own, and
-  the one the portal goes back to.
-- **The settings page**, *Sysadmin settings → AI settings* (`/ckan-admin/ai`). A sysadmin chooses another model or key,
-  adds API keys of their own and changes the time limits, without touching the server. What is saved on the page applies
-  instead of the server's value, at once; what is not saved there follows the server.
-- **Going back.** *Use the server's values* forgets the model, key choice and time limits saved on the page, so the
-  server's base settings apply again. It first shows what would change, and asks. It covers what the server has a value
-  for, and the model and the key only together, so a model is never left with another service's key. API keys entered on
-  the page are not touched: they stay, and still go before the server's key for the same service, until they are removed
-  under *Manage API keys*. The action `ai_connector_reset` does the same for every connection setting saved on the page,
-  and leaves the keys too. Models chosen under *Models for different purposes* stay as well; a purpose's model is
-  forgotten by emptying its field.
+- **The server's base settings.** Whoever runs the server gives the portal a model, API keys (in environment variables)
+  and time limits in CKAN's configuration. A sysadmin cannot change them from CKAN. They give the portal a basic AI
+  capability that is always there, and the one it goes back to.
+- **The settings page**, *Sysadmin settings → AI settings* (`/ckan-admin/ai`), is a layer on top of the base settings,
+  for a sysadmin who wants settings of their own: another model or key, API keys of their own, other time limits. What
+  is saved on the page applies instead of the server's value, at once; what is not saved there follows the server.
+  *Use the server's values* goes back to the server's model, key choice and time limits, where the server has them (a
+  model and its key only together), after showing what would change; the action `ai_connector_reset` removes them all
+  from the page. API keys and models per purpose saved on the page stay.
 
 A portal can use either layer alone: only the server's configuration (the page then shows it and can test it), or only
 the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts the keys).
@@ -57,7 +64,7 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
   reading web pages) names them, and *Models for different purposes* on the page offers a model for
   each: a fast, inexpensive one for translation and a stronger one for reviews, say. Empty means the default model. The key
   is the model's service's own unless another is chosen, and it never goes to another service; each row can be tested
-  on its own.
+  and saved on its own (its *Save* is enabled once the row differs from what is saved).
 - **Which model each purpose uses.** The section is there also before any extension offers purposes, so that the
   possibility is known. The purposes are grouped by extension, under the name the extension gives itself, with how many
   have a model of their own. Each row says whether it has a model of its own or uses the default model (and which), and a
@@ -91,6 +98,23 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
 ### Setup checks
 
 - **Setup checks** on the page, and `ckan -c $CKAN_INI ai-connector doctor` on the command line: plugin, libraries, model, key.
+
+## Security
+
+- **Keys:** a key entered on the page is stored encrypted with a key derived from the portal's `SECRET_KEY`, and is
+  never shown again (only its last four characters). No key is written to a log.
+- **Where keys go:** a known service's key is sent only to that service's models. Only whoever runs the server can set
+  an AI server of its own (`api_base`) or the environment variables a key may be read from (`api_key_envs`), so the page
+  cannot send a key, or another secret on the server, somewhere else.
+- **Who:** only sysadmins see the page and can change the settings; they can choose and remove keys, but not read one
+  back. Who may make calls, and so spend tokens, is decided by the extension that asks; set a spending limit at the AI
+  service too, the one limit no code in the portal can get around (see [Who can spend the tokens](#who-can-spend-the-tokens)).
+- **What is sent:** only what the asking extension puts in its messages, to the service the model names (see
+  [What is sent where](#what-is-sent-where)).
+- **Limits of the design:** another installed extension runs in CKAN's process and could read a key itself; with
+  `api_base` set, the key goes to that address whatever the service. The extension has had no formal security audit.
+
+See [SECURITY.md](SECURITY.md) for the trust boundaries and how to report a vulnerability privately.
 
 ## Quick start
 

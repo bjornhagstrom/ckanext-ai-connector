@@ -3,7 +3,7 @@
 // The key of a row under "Models for different purposes" follows its model (assets/js/settings.js). Run: node --test
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { purposeKeyChoice } = require('../../assets/js/settings.js');
+const { purposeKeyChoice, purposeRowChanged } = require('../../assets/js/settings.js');
 
 const PROVIDER_KEYS = { gemini: 'GEMINI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
 const DEFAULT = { value: '', service: '', custom: false, set: false };
@@ -50,4 +50,23 @@ test('on load a saved row shows its key, and an explicit choice is not touched',
   assert.deepEqual(choose('anthropic/claude-haiku-4-5', '', false, [ANTHROPIC], true), { value: 'ANTHROPIC_API_KEY', auto: true });
   assert.equal(choose('anthropic/claude-haiku-4-5', 'ANTHROPIC_TEAM_KEY', false, [ANTHROPIC, TEAM], true), null);
   assert.equal(choose('', '', false, [ANTHROPIC], true), null);
+});
+
+test("a row's Save is enabled only when its model or key differs from what is saved", () => {
+  assert.equal(purposeRowChanged('gemini/x', 'gemini/x', '', '', false), false);
+  assert.equal(purposeRowChanged(' gemini/x ', 'gemini/x', '', '', false), false);   // spaces around are not a change
+  assert.equal(purposeRowChanged('gemini/y', 'gemini/x', '', '', false), true);
+  assert.equal(purposeRowChanged('', 'gemini/x', '', '', false), true);              // emptied: back to the default model
+  assert.equal(purposeRowChanged('gemini/x', 'gemini/x', 'TEAM_API_KEY', '', false), true);
+  assert.equal(purposeRowChanged('', '', '', '', true), true);                        // a broken saved choice can be saved again
+  assert.equal(purposeRowChanged('', '', 'GEMINI_API_KEY', '', false), false);        // no model: a key alone saves nothing
+});
+
+test("a saved row whose key follows its model stays as saved when the script fills in that key on load", () => {
+  // Review 2026-11-29: the key's field shows "the model's service's key" (""), the script then chooses it by name.
+  const filled = choose('anthropic/claude-haiku-4-5', '', false, [ANTHROPIC], true).value;
+  assert.equal(purposeRowChanged('anthropic/claude-haiku-4-5', 'anthropic/claude-haiku-4-5', filled, '', false,
+                                 'ANTHROPIC_API_KEY'), false);
+  assert.equal(purposeRowChanged('anthropic/claude-haiku-4-5', 'anthropic/claude-haiku-4-5', 'ANTHROPIC_TEAM_KEY', '', false,
+                                 'ANTHROPIC_API_KEY'), true);                          // another key chosen: a change
 });

@@ -3,7 +3,20 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
-## [Unreleased]
+## [0.3.2] - 2026-11-29
+
+### Added
+
+- **A Save button on each row** under *Models for different purposes*, after its Test: it saves that row only, and
+  the other rows keep what is typed in them. It is disabled while the row is as saved.
+
+### Changed
+
+- The README says that only Gemini and Claude models have been tested against the real service, and asks for
+  reports from other services.
+- *What a sysadmin gets* starts with a short list (also a model per purpose); the server's base settings and the
+  settings page are described as a base that a sysadmin cannot change and a layer on top of it, and going back is one
+  sentence; a new section *Security* sums up how keys are kept, where they go and the limits of the design.
 
 ## [0.3.1] - 2026-11-29
 

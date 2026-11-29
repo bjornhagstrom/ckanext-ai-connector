@@ -81,6 +81,7 @@ def settings_page():
     here = "ai_connector.settings_page"
     form = {row["name"]: row["value"] for row in settings.overview()}
     errors, test, confirm_reset, purpose_tests, focus_row = {}, None, False, None, ""
+    saved_row = ""   # a row's own Save: the confirmation is on that row
     tested_consumer = ""   # "Test the purposes of <extension>": its answer is shown at that extension
     if toolkit.request.method == "POST":
         submitted = {name: (toolkit.request.form.get(name) or "").strip() for name in settings.FIELDS}
@@ -126,12 +127,16 @@ def settings_page():
                         toolkit.h.flash_success(_("The key is saved. To use it, choose a model of its service above, then test the connection and save."))
                     return toolkit.redirect_to(here)   # at the top: the confirmation, and the model to choose next
         if step == "save_purposes":
+            # A row's own Save sends the whole form, but only that row is saved; the others keep what is typed in them.
+            only = toolkit.request.form.get("purpose_save") or ""
             failed, changes = {}, []
             for row in _purpose_rows():
+                if only and row["id"] != only:
+                    continue
                 model_name = (toolkit.request.form.get("purpose_model." + row["id"]) or "").strip()
                 key_name = _purpose_key(model_name, (toolkit.request.form.get("purpose_key." + row["id"]) or "").strip())
-                if model_name == row["model"] and key_name == row["api_key_env"] and not row["broken"]:
-                    continue   # unchanged (compared as resolved: "the model's service's key" is a key too)
+                if not row["broken"] and model_name == row["model"] and (key_name == row["api_key_env"] or not model_name):
+                    continue   # unchanged (compared as resolved: "the model's service's key" is a key too; no model, no key)
                 try:
                     purposes.row_key(row["consumer"], row["purpose"])   # a stored row with a name that cannot be saved
                 except purposes.PurposeError as error:
@@ -162,6 +167,12 @@ def settings_page():
                     failed["purpose." + row["id"]] = [getattr(error, "error", None) or str(error)]
             if failed:
                 errors = failed
+                focus_row = only
+                step = "none"
+            elif only:
+                # No redirect: the page is shown again with what is typed in the other rows, and goes back to this row.
+                saved_row = only if changes else "unchanged:" + only
+                focus_row = only
                 step = "none"
             else:
                 # Back to the section, with the confirmation there (a flash message is at the top of the page).
@@ -292,6 +303,7 @@ def settings_page():
         "tested_consumer": tested_consumer,
         "purposes_saved": toolkit.request.args.get("saved") == "purposes",
         "focus_row": focus_row,
+        "saved_row": saved_row,
         "submitted_purposes": dict(toolkit.request.form) if toolkit.request.method == "POST" else {},
     })
 

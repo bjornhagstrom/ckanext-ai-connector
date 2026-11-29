@@ -188,6 +188,37 @@ function purposeKeyChoice(model, current, auto, options, providerKeys, onLoad) {
   });
 })();
 
+// A row's Save: enabled only when the row differs from what is saved (its model or its key), or its saved choice is broken.
+// Compared as the server does: a row whose key follows its model shows "the model's service's key" as saved, and the key
+// the script fills in for that service (followsKey) is the same key; without a model there is no key to save.
+function purposeRowChanged(model, savedModel, key, savedKey, broken, followsKey) {
+  if (broken) return true;
+  var m = (model || "").trim();
+  if (m !== (savedModel || "")) return true;
+  if (!m) return false;
+  key = key || "";
+  return !(key === (savedKey || "") || (!!followsKey && key === followsKey));
+}
+
+(function () {
+  if (typeof document === "undefined") return;
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-purpose-save]"), function (button) {
+    var input = document.getElementById(button.getAttribute("data-purpose-save"));
+    var select = document.querySelector('select[name="' + button.getAttribute("data-purpose-save-key") + '"]');
+    if (!input || !select) return;
+    var update = function () {
+      button.disabled = !purposeRowChanged(input.value, input.getAttribute("data-saved"), select.value,
+                                           select.getAttribute("data-saved"), !!button.getAttribute("data-broken"),
+                                           button.getAttribute("data-saved-follows") || "");
+    };
+    // After the key has followed the model (that listener is registered first, so it has run).
+    input.addEventListener("input", update);
+    input.addEventListener("change", update);
+    select.addEventListener("change", update);
+    update();
+  });
+})();
+
 // The × beside a purpose's model: empties the field (the default model), which also makes the browser list every model again
 // (it only shows those that match what is typed). The key follows, as when the field is emptied by hand.
 (function () {
@@ -204,5 +235,5 @@ function purposeKeyChoice(model, current, auto, options, providerKeys, onLoad) {
 })();
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { purposeKeyChoice: purposeKeyChoice };
+  module.exports = { purposeKeyChoice: purposeKeyChoice, purposeRowChanged: purposeRowChanged };
 }

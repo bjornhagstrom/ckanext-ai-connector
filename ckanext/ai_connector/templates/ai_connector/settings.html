@@ -269,7 +269,7 @@
       there also without any purpose, so that a sysadmin knows the possibility exists. -#}
   {% set chosen_any = purpose_rows | selectattr('model') | list or purpose_rows | selectattr('broken') | list %}
   {% set many_groups = (purpose_rows | map(attribute='consumer') | unique | list | length) > 1 %}
-  <details class="mb-3 border rounded p-3 mt-4" id="purposes" {% if chosen_any or purpose_errors or purpose_tests is not none or purposes_saved or (test and test.purpose) %}open{% endif %}>
+  <details class="mb-3 border rounded p-3 mt-4" id="purposes" {% if chosen_any or purpose_errors or purpose_tests is not none or purposes_saved or saved_row or (test and test.purpose) %}open{% endif %}>
     <summary class="h5 mb-0" style="cursor: pointer">{{ _('Models for different purposes') }}</summary>
     <div class="mt-3">
       <p class="text-muted">{{ _('An extension can use the AI for several things. Each can have a model of its own, for example a fast, inexpensive one for translation and a stronger one for reviews. Leave a model empty to use the default model above. The key is the one for the model\'s service, unless you choose another; it is never sent to another service.') }}
@@ -302,14 +302,25 @@
               {% set model_field = 'purpose_model.' ~ row.id %}
               {% set key_field = 'purpose_key.' ~ row.id %}
               {% set shown_model = submitted_purposes.get(model_field, row.model) %}
-              {% set shown_key = submitted_purposes.get(key_field, row.api_key_env if row.model and not row.key_follows_model else '') %}
+              {% set saved_key = row.api_key_env if row.model and not row.key_follows_model else '' %}
+              {#- Shown again after a Test or a row's Save: no model, no key; the model's service's own key as the script fills it in
+                  (data-auto below), so it still follows when the model is changed or emptied. -#}
+              {% set shown_key = submitted_purposes.get(key_field, saved_key) if shown_model.strip() else '' %}
+              {% set key_is_services = shown_key and provider_keys.get(shown_model.strip().split('/')[0]) == shown_key %}
+              {#- As saved: compared as the server does, with the key resolved (the script fills in the model's service's key,
+                  which is the saved one when the key follows the model) and no key without a model. -#}
+              {% set follows_key = row.api_key_env if row.model and row.key_follows_model else '' %}
+              {% set as_saved = not row.broken and shown_model.strip() == row.model
+                                and (not row.model or shown_key == saved_key or (follows_key and shown_key == follows_key)) %}
               <div class="row g-2 align-items-start mb-3" id="purpose-row.{{ row.id }}">
                 <div class="col-12"><label class="form-label mb-0" for="{{ model_field }}">{{ row.label }}</label>
                   {% if not row.declared %}<small class="text-warning ms-2">{{ _('No installed extension uses this purpose now. Empty the model to remove the choice.') }}</small>
                   {% elif row.model or row.broken %}<small class="text-muted ms-2">{{ _('A model of its own') }}{% if row.model %} ({{ row.model }}){% endif %}</small>
                   {% else %}<small class="text-muted ms-2">{{ _('Uses the default model') }}{% if row.default_model %} ({{ row.default_model }}){% endif %}</small>{% endif %}
                   {#- The status above is what is saved; when the field says something else, the row says so (the script keeps it up to date). -#}
-                  <small class="text-warning fw-bold ms-2" data-purpose-unsaved="{{ model_field }}" {% if shown_model == row.model %}hidden{% endif %}>{{ _('Changed, not saved') }}</small>
+                  <small class="text-warning fw-bold ms-2" data-purpose-unsaved="{{ model_field }}" {% if shown_model.strip() == row.model %}hidden{% endif %}>{{ _('Changed, not saved') }}</small>
+                  {% if saved_row == row.id %}<small class="text-success d-block" role="status">✓ {{ _('Saved. It applies now.') }}</small>
+                  {% elif saved_row == 'unchanged:' ~ row.id %}<small class="text-muted d-block" role="status">{{ _('Nothing on this row has changed.') }}</small>{% endif %}
                   {% set tried = (purpose_tests or {}).get(row.id) %}
                   {% if tried and tried.success %}
                     <small class="text-success d-block">✓ {% trans model=tried.model, seconds=h.localised_number(tried.seconds) %}Answered in {{ seconds }} s with {{ model }}.{% endtrans %}</small>
@@ -338,7 +349,7 @@
                   {% if row.broken %}<small class="text-danger d-block">{{ _('The saved choice cannot be read. Choose the model again.') }}</small>{% endif %}
                 </div>
                 <div class="col-md-4">
-                  <select class="form-control form-select" name="{{ key_field }}" aria-label="{{ _('API key for {purpose}').format(purpose=row.label) }}">
+                  <select class="form-control form-select" name="{{ key_field }}" data-saved="{{ saved_key }}" {% if key_is_services %}data-auto="yes"{% endif %} aria-label="{{ _('API key for {purpose}').format(purpose=row.label) }}">
                     <option value="" {% if not shown_key %}selected{% endif %}>{{ _('The key of the model\'s service') }}</option>
                     {% for k in keys if k.set or k.name == shown_key %}
                       <option value="{{ k.name }}" data-service="{{ k.service }}" data-custom="{{ 'yes' if k.custom else '' }}"
@@ -346,9 +357,15 @@
                     {% endfor %}
                   </select>
                 </div>
-                <div class="col-md-2">
+                <div class="col-md-2 d-flex flex-wrap gap-1">
+                  {#- Test, then Save: the row's own, so a row just changed can be tried and saved without the others. -#}
                   <button class="btn btn-default btn-secondary" type="submit" name="purpose_test" value="{{ row.id }}"
                           aria-label="{{ _('Test the model for {purpose}').format(purpose=row.label) }}">{{ _('Test') }}</button>
+                  {#- Disabled while the row is as saved (a row whose saved choice cannot be read can always be saved again). -#}
+                  <button class="btn btn-default btn-outline-primary" type="submit" name="purpose_save" value="{{ row.id }}"
+                          data-purpose-save="{{ model_field }}" data-purpose-save-key="{{ key_field }}" data-saved-follows="{{ follows_key }}"
+                          {% if row.broken %}data-broken="yes"{% endif %} {% if as_saved %}disabled{% endif %}
+                          aria-label="{{ _('Save the model for {purpose}').format(purpose=row.label) }}">{{ _('Save') }}</button>
                 </div>
                 {% for e in errors['purpose.' ~ row.id] or [] %}<div class="col-12"><span class="error-block">{{ e }}</span></div>{% endfor %}
               </div>

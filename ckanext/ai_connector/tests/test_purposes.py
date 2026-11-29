@@ -261,6 +261,110 @@ def test_the_key_follows_the_model_until_another_is_chosen_and_back(app):
     assert purposes.choice("my_extension", "translate")["api_key_env"] == "ANTHROPIC_API_KEY"
 
 
+def _row(page, row_id):
+    return page.split('id="purpose-row.%s"' % row_id)[1].split('id="purpose-row.')[0]
+
+
+def _save_button(row):
+    return row[row.index('name="purpose_save"'):].split(">")[0]
+
+
+def test_a_rows_save_saves_only_that_row_and_keeps_what_is_typed_in_the_others(app):
+    page = _post(app, _headers(), purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
+                 purpose_key__my_extension__translate="",
+                 purpose_model__my_extension__review="gemini/gemini-3.5-flash-lite",
+                 purpose_key__my_extension__review="")
+    settings.forget_rows()
+    assert purposes.choice("my_extension", "translate")["model"] == "anthropic/claude-haiku-4-5"
+    assert purposes.choice("my_extension", "review") is None                      # not saved
+    assert "Saved. It applies now." in _row(page, "my_extension.translate")
+    review = _row(page, "my_extension.review")
+    assert 'value="gemini/gemini-3.5-flash-lite"' in review and "Saved." not in review   # still typed, not lost
+    assert "disabled" not in _save_button(review)                                 # and still to be saved
+    assert "purpose-row.my_extension.translate" in page.split("scrollIntoView")[0][-300:]
+
+
+def test_a_rows_save_is_disabled_while_the_row_is_as_saved(app):
+    headers = _headers()
+    row = _row(app.get("/ckan-admin/ai", headers=headers).body, "my_extension.translate")
+    assert "disabled" in _save_button(row)
+    _post(app, headers, purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
+          purpose_key__my_extension__translate="")
+    settings.forget_rows()
+    row = _row(app.get("/ckan-admin/ai", headers=headers).body, "my_extension.translate")
+    assert "disabled" in _save_button(row)
+    # A row with an error keeps what was typed, so its Save stays enabled.
+    page = _post(app, headers, purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
+                 purpose_key__my_extension__translate="GEMINI_API_KEY")
+    row = _row(page, "my_extension.translate")
+    assert "is for Google Gemini" in row and "disabled" not in _save_button(row)
+
+
+def test_after_a_rows_save_with_the_key_a_browser_sends_the_row_is_as_saved(app):
+    """Review 2026-11-29: the script fills in the service's key by name, so the browser posts it; the row is then as saved."""
+    headers = _headers()
+    page = _post(app, headers, purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate=" anthropic/claude-haiku-4-5 ",
+                 purpose_key__my_extension__translate="ANTHROPIC_API_KEY")
+    settings.forget_rows()
+    row = _row(page, "my_extension.translate")
+    assert "Saved. It applies now." in row and "disabled" in _save_button(row)
+    unsaved = row[row.index("data-purpose-unsaved"):].split(">")[0]
+    assert "hidden" in unsaved                                                     # not also "Changed, not saved"
+    again = _row(_post(app, headers, purpose_save="my_extension.translate",
+                       purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
+                       purpose_key__my_extension__translate="ANTHROPIC_API_KEY"), "my_extension.translate")
+    assert "Nothing on this row has changed." in again and "Saved." not in again
+
+
+def _key_select(row):
+    return row[row.index("<select"):row.index("</select>")]
+
+
+def test_shown_again_the_other_rows_keys_still_follow_their_models(app):
+    """Browser test 2026-11-29: after a row's Save, a key the script had filled in looked like a choice of its own, and stayed
+    when the model was emptied."""
+    page = _post(app, _headers(), purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate="", purpose_key__my_extension__translate="ANTHROPIC_API_KEY",
+                 purpose_model__my_extension__review="anthropic/claude-haiku-4-5",
+                 purpose_key__my_extension__review="ANTHROPIC_API_KEY")
+    emptied = _key_select(_row(page, "my_extension.translate"))
+    assert '<option value="" selected>' in emptied                              # no model, no key shown
+    typed = _key_select(_row(page, "my_extension.review"))
+    assert 'data-auto="yes"' in typed and 'value="ANTHROPIC_API_KEY"' in typed   # filled in, so it follows the model
+
+
+def test_a_rows_save_that_empties_the_last_own_model_shows_its_confirmation(app):
+    headers = _headers()
+    _post(app, headers, purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
+          purpose_key__my_extension__translate="")
+    settings.forget_rows()
+    page = _post(app, headers, purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate="", purpose_key__my_extension__translate="")
+    settings.forget_rows()
+    assert purposes.choice("my_extension", "translate") is None
+    tag = page[:page.index('id="purposes"')].rsplit("<details", 1)[1] + page[page.index('id="purposes"'):].split(">")[0]
+    assert "open" in tag.split('id="purposes"')[1]                                # the section is open
+    assert "Saved. It applies now." in _row(page, "my_extension.translate")
+
+
+def test_a_key_alone_without_a_model_saves_nothing_and_says_so(app):
+    page = _post(app, _headers(), purpose_save="my_extension.translate",
+                 purpose_model__my_extension__translate="", purpose_key__my_extension__translate="GEMINI_API_KEY")
+    settings.forget_rows()
+    assert purposes.choice("my_extension", "translate") is None
+    assert "Nothing on this row has changed." in _row(page, "my_extension.translate")
+
+
+def test_a_save_for_a_row_that_does_not_exist_saves_nothing(app):
+    _post(app, _headers(), purpose_save="no_such.purpose",
+          purpose_model__my_extension__translate="anthropic/claude-haiku-4-5", purpose_key__my_extension__translate="")
+    settings.forget_rows()
+    assert purposes.choice("my_extension", "translate") is None
+
+
 def test_either_all_rows_are_saved_or_none(app):
     page = _post(app, _headers(), purpose_model__my_extension__translate="anthropic/claude-haiku-4-5",
                  purpose_key__my_extension__translate="",
