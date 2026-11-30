@@ -5,6 +5,8 @@ on a page in CKAN, and changed there in a minute: try a newer or cheaper model, 
 that has run out. No configuration file to edit, no restart, no need to know how each AI service names its models or
 expects its keys.
 
+**Video (1½ minutes):** [AI capabilities for CKAN: choose your AI without a developer](https://youtu.be/ihyRlhrQF_k)
+
 Every extension that uses AI goes through this connection, so the AI settings are managed on one page. An extension
 that wants to ask an AI something asks ckanext-ai-connector for a client, instead of having its own settings page, keys
 and code for each AI service.
