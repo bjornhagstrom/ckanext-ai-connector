@@ -3,13 +3,31 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
-## [Unreleased]
+## [0.3.3] - 2026-12-01
+
+### Added
+
+- A setup check, "Portal secret": in CKAN's Docker images, when the environment sets no `SECRET_KEY`, the image draws a
+  new one in each new container, and keys entered on the page can no longer be read after a rebuild. A note, not an
+  error; the AI keeps working until then.
 
 ### Changed
 
+- The README says, for CKAN's Docker images, to set a fixed `SECRET_KEY` in `.env` (else keys entered on the AI
+  settings page can no longer be read after a rebuild) and to run `doctor` once the container is up.
 - The README says how to install in CKAN's Docker images (in `ckan/Dockerfile`, as `ckan-sys`, with `envvars` last in
   `CKAN__PLUGINS`), pins LiteLLM in the install command, says what LiteLLM's dependencies may move, that the test saves
   nothing until *Save*, and documents the actions `ai_connector_status` and `ai_connector_test`.
+- The README links a short video of the extension at the top, and says what *Use the server's values* and the action
+  `ai_connector_reset` each remove.
+
+### Fixed
+
+- The settings page no longer makes a stored key or a passed test look like the end: the button is *Store the key*, the
+  message after it says that the key is not in use until a model is chosen, tested and saved (or, when it replaces a key
+  in use by the connection or by a purpose, that it applies at once), a test that worked says "Nothing is saved yet:
+  press Save" when the fields differ from what applies or no model is saved, and the summary at the top says that a key
+  is there but no model is saved, instead of "Everything needed is in place" next to a note that no model is set.
 
 ## [0.3.2] - 2026-11-29
 

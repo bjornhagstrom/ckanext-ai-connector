@@ -4,6 +4,7 @@ Used by the settings page, the ``ai_connector_status`` action, ``ckan ai-connect
 """
 
 import importlib.util
+import os
 
 from ckanext.ai_connector import keys, settings
 from ckanext.ai_connector.localization import _
@@ -24,6 +25,26 @@ def _plugin_loaded():
         return False
 
 
+# CKAN's Docker images (ckan-docker) write a new, random SECRET_KEY into ckan.ini in every new container unless the
+# environment gives one (start_ckan.sh). Keys entered on the page are encrypted with a key derived from it.
+DOCKER_START_SCRIPT = "/srv/app/start_ckan.sh"
+# ckanext-envvars maps CKAN___SECRET_KEY to SECRET_KEY; a CKAN_SECRET_KEY would become "ckan_secret_key".
+SECRET_ENV_NAMES = ("CKAN___SECRET_KEY",)
+
+
+def _secret_checks():
+    """A note when keys entered on the page would be lost at the next rebuild: in CKAN's Docker images without a
+    SECRET_KEY from the environment. Says nothing about the key itself."""
+    if not keys.can_store_keys() or not os.path.exists(DOCKER_START_SCRIPT):
+        return []
+    if any(os.environ.get(name) for name in SECRET_ENV_NAMES):
+        return []
+    return [_check("ai_secret", WARN, _("Portal secret"),
+                   _("CKAN's Docker image draws a new SECRET_KEY in every new container unless the environment sets one, "
+                     "so API keys entered on the AI settings page can no longer be read after a rebuild."),
+                   _("Set CKAN___SECRET_KEY (and CKAN___WTF_CSRF_SECRET_KEY) in the environment, e.g. in .env."))]
+
+
 def run_checks():
     from ckanext.ai_connector.client import capabilities_of
 
@@ -40,7 +61,7 @@ def run_checks():
         model_name = settings.value("model")
         if not model_name:
             return checks + [_check("ai_model", WARN, _("Default model"), _("No AI model is set, so nothing that needs the AI works."),
-                                    _("Choose a model on the AI settings page."))] + purpose_checks()
+                                    _("Choose a model on the AI settings page."))] + _secret_checks() + purpose_checks()
         detail = model_name
         if capabilities_of(model_name):
             detail += " (" + _("can read web pages itself") + ")"
@@ -70,7 +91,7 @@ def run_checks():
     else:
         checks.append(_check("ai_key", ERROR, _("API key"), _("No API key is found for the chosen key name."),
                              _("Enter a key on the AI settings page, or set it on the server.")))
-    return checks + purpose_checks()
+    return checks + _secret_checks() + purpose_checks()
 
 
 def purpose_checks():

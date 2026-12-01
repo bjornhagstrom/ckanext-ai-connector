@@ -42,7 +42,11 @@
   <section class="mb-4" aria-labelledby="ai-setup-heading">
     <h2 id="ai-setup-heading" class="h4">{{ _('Setup') }}</h2>
     <p class="mb-2">
+      {#- No model saved is only a note in the checks, but nothing that needs the AI works without one. -#}
+      {% set no_model = checks | selectattr('key', 'equalto', 'ai_model') | selectattr('status', 'equalto', 'warning') | list %}
       {% if problems %}{{ _('Something needs to be done before everything works:') }}
+      {% elif no_model and keys | selectattr('set') | list %}{{ _('An API key is there, but no model is saved yet: choose a model below, test the connection and Save.') }}
+      {% elif no_model %}{{ _('Not ready yet: no model is saved.') }}
       {% else %}{{ _('Everything needed is in place.') }}{% endif %}
     </p>
     <ul class="list-unstyled">
@@ -87,6 +91,7 @@
         {% if test.purpose %}<strong>{{ test.purpose }}:</strong>{% endif %}
         {% trans model=test.model, seconds=h.localised_number(test.seconds) %}The AI answered in {{ seconds }} s with the model {{ model }}.{% endtrans %}
         {% if test.answer %}<br>{{ _('Test answer:') }} <q>{{ test.answer }}</q>{% endif %}
+        {% if test.unsaved %}<br><strong>{{ _('Nothing is saved yet: press Save to use these settings.') }}</strong>{% endif %}
       </div>
     {% else %}
       <div class="alert alert-danger">
@@ -160,7 +165,7 @@
         <label class="form-check-label checkbox" for="custom_confirm">{{ _('I understand that this key is sent to the service I choose as the model.') }}</label>
         {% for e in errors.custom_confirm or [] %}<span class="error-block d-block">{{ e }}</span>{% endfor %}
       </div>
-      <button class="btn btn-default btn-secondary" type="submit" form="ai-key-add">{{ _('Add the key') }}</button>
+      <button class="btn btn-default btn-secondary" type="submit" form="ai-key-add">{{ _('Store the key') }}</button>
     {% endif %}
     </div>
   </details>

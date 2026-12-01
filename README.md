@@ -16,7 +16,7 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.2; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.3; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
@@ -99,7 +99,8 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
 
 ### Setup checks
 
-- **Setup checks** on the page, and `ckan -c $CKAN_INI ai-connector doctor` on the command line: plugin, libraries, model, key.
+- **Setup checks** on the page, and `ckan -c $CKAN_INI ai-connector doctor` on the command line: plugin, libraries, model, key,
+  and, in CKAN's Docker images, whether the portal secret (`SECRET_KEY`) is fixed.
 - **Through the API**, for sysadmins: `ai_connector_status` gives the same checks and calls no AI service;
   `ai_connector_test` makes the same one short call as *Test the connection*, with the settings in force (the page's,
   else the server's) or with values given on top of them (for example `{"model": "gemini/gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY"}`),
@@ -167,7 +168,7 @@ user `ckan`, but its Python packages belong to `ckan-sys`, so switch user for th
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.2" "litellm==1.102.1"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.3" "litellm==1.102.1"
 USER ckan
 ```
 
@@ -179,6 +180,19 @@ CKAN__PLUGINS="image_view text_view datatables_view datastore datapusher ai_conn
 ```
 
 Then rebuild the image and recreate the container: `docker compose up -d --build ckan`.
+
+**Set a fixed `SECRET_KEY`.** The image writes a new, random `SECRET_KEY` into `ckan.ini` in every new container, and
+it applies unless the environment gives one (ckanext-envvars puts that one before the file's). API keys entered on
+ckanext-ai-connector's settings page are encrypted with a key derived from it, so without a fixed one they can no longer
+be read after a rebuild (and everyone is logged out). Put a long random value in `.env`, once, and keep it:
+
+```env
+CKAN___SECRET_KEY=<a long random value>
+CKAN___WTF_CSRF_SECRET_KEY=<another long random value>
+```
+
+`doctor` reads `ckan.ini`, which the image completes while the container starts: run it once the container is up (a
+"SECRET_KEY: Missing value" right after the start means it was too early).
 
 ## Configuration
 

@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ckanext-ai-connector 0.3.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 20:57+0100\n"
+"POT-Creation-Date: 2026-12-01 13:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: sv_SE\n"
@@ -80,8 +80,8 @@ msgstr ""
 "Ange valen som {\"consumer.purpose\": {\"model\": ..., \"api_key_env\": "
 "...}}."
 
-#: ckanext/ai_connector/actions.py:115 ckanext/ai_connector/views.py:146
-#: ckanext/ai_connector/views.py:188
+#: ckanext/ai_connector/actions.py:115 ckanext/ai_connector/views.py:149
+#: ckanext/ai_connector/views.py:191
 msgid "Choose the API key for this model."
 msgstr "Välj API-nyckeln för den här modellen."
 
@@ -102,7 +102,7 @@ msgstr ""
 "AI-anslutningen (pluginet ai_connector) är inte påslagen. Lägg till "
 "ai_connector i ckan.plugins."
 
-#: ckanext/ai_connector/api.py:93 ckanext/ai_connector/checks.py:99
+#: ckanext/ai_connector/api.py:93 ckanext/ai_connector/checks.py:120
 #: ckanext/ai_connector/client.py:160 ckanext/ai_connector/connection.py:177
 msgid "The AI model is missing from the configuration."
 msgstr "AI-modell saknas i konfigurationen."
@@ -111,83 +111,102 @@ msgstr "AI-modell saknas i konfigurationen."
 msgid "The AI connection cannot be checked."
 msgstr "AI-anslutningen går inte att kontrollera."
 
-#: ckanext/ai_connector/checks.py:32
+#: ckanext/ai_connector/checks.py:42
+msgid "Portal secret"
+msgstr "Portalens hemlighet"
+
+#: ckanext/ai_connector/checks.py:43
+msgid ""
+"CKAN's Docker image draws a new SECRET_KEY in every new container unless "
+"the environment sets one, so API keys entered on the AI settings page can"
+" no longer be read after a rebuild."
+msgstr "CKAN:s Docker-bild slumpar en ny SECRET_KEY i varje ny container om inte miljön anger en, så API-nycklar som lagts in på sidan AI-inställningar går inte att läsa efter ett ombygge."
+
+#: ckanext/ai_connector/checks.py:45
+msgid ""
+"Set CKAN___SECRET_KEY (and CKAN___WTF_CSRF_SECRET_KEY) in the "
+"environment, e.g. in .env."
+msgstr ""
+"Sätt CKAN___SECRET_KEY (och CKAN___WTF_CSRF_SECRET_KEY) i miljön, till "
+"exempel i .env."
+
+#: ckanext/ai_connector/checks.py:53
 msgid "AI connection"
 msgstr "AI-anslutning"
 
-#: ckanext/ai_connector/checks.py:32
+#: ckanext/ai_connector/checks.py:53
 msgid "The ai_connector plugin is not switched on."
 msgstr "Pluginet ai_connector är inte påslaget."
 
-#: ckanext/ai_connector/checks.py:33
+#: ckanext/ai_connector/checks.py:54
 msgid "Add ai_connector to ckan.plugins."
 msgstr "Lägg till ai_connector i ckan.plugins."
 
-#: ckanext/ai_connector/checks.py:36
+#: ckanext/ai_connector/checks.py:57
 msgid "AI library"
 msgstr "AI-bibliotek"
 
-#: ckanext/ai_connector/checks.py:37
+#: ckanext/ai_connector/checks.py:58
 #, python-brace-format
 msgid "Software that the AI connection needs is not installed: {names}."
 msgstr "Programvara som AI-anslutningen behöver är inte installerad: {names}."
 
-#: ckanext/ai_connector/checks.py:42 ckanext/ai_connector/checks.py:47
+#: ckanext/ai_connector/checks.py:63 ckanext/ai_connector/checks.py:68
 #: ckanext/ai_connector/templates/ai_connector/settings.html:16
 msgid "Default model"
 msgstr "Standardmodell"
 
-#: ckanext/ai_connector/checks.py:42
+#: ckanext/ai_connector/checks.py:63
 msgid "No AI model is set, so nothing that needs the AI works."
 msgstr "Ingen AI-modell är vald, så inget som behöver AI:n fungerar."
 
-#: ckanext/ai_connector/checks.py:43
+#: ckanext/ai_connector/checks.py:64
 msgid "Choose a model on the AI settings page."
 msgstr "Välj en modell på sidan AI-inställningar."
 
-#: ckanext/ai_connector/checks.py:46
-#: ckanext/ai_connector/templates/ai_connector/settings.html:194
+#: ckanext/ai_connector/checks.py:67
+#: ckanext/ai_connector/templates/ai_connector/settings.html:199
 msgid "can read web pages itself"
 msgstr "kan läsa webbsidor själv"
 
-#: ckanext/ai_connector/checks.py:55 ckanext/ai_connector/checks.py:58
-#: ckanext/ai_connector/checks.py:61 ckanext/ai_connector/checks.py:65
-#: ckanext/ai_connector/checks.py:67 ckanext/ai_connector/checks.py:71
+#: ckanext/ai_connector/checks.py:76 ckanext/ai_connector/checks.py:79
+#: ckanext/ai_connector/checks.py:82 ckanext/ai_connector/checks.py:86
+#: ckanext/ai_connector/checks.py:88 ckanext/ai_connector/checks.py:92
 #: ckanext/ai_connector/templates/ai_connector/settings.html:17
 msgid "API key"
 msgstr "API-nyckel"
 
-#: ckanext/ai_connector/checks.py:55
+#: ckanext/ai_connector/checks.py:76
 msgid "No key is chosen."
 msgstr "Ingen nyckel är vald."
 
-#: ckanext/ai_connector/checks.py:55
+#: ckanext/ai_connector/checks.py:76
 msgid "Choose a key on the AI settings page."
 msgstr "Välj en nyckel på sidan AI-inställningar."
 
-#: ckanext/ai_connector/checks.py:59
+#: ckanext/ai_connector/checks.py:80
 msgid "Choose a model and a key of the same service on the AI settings page."
 msgstr "Välj en modell och en nyckel från samma tjänst på sidan AI-inställningar."
 
-#: ckanext/ai_connector/checks.py:61 ckanext/ai_connector/connection.py:160
+#: ckanext/ai_connector/checks.py:82 ckanext/ai_connector/connection.py:160
 msgid "A stored key cannot be read (the portal's secret has changed)."
 msgstr "En sparad nyckel kan inte läsas (portalens hemlighet har ändrats)."
 
-#: ckanext/ai_connector/checks.py:62
+#: ckanext/ai_connector/checks.py:83
 msgid "Enter the key again on the AI settings page."
 msgstr "Ange nyckeln igen på sidan AI-inställningar."
 
-#: ckanext/ai_connector/checks.py:64
+#: ckanext/ai_connector/checks.py:85
 msgid "entered on the settings page"
 msgstr "angiven på inställningssidan"
 
-#: ckanext/ai_connector/checks.py:64
+#: ckanext/ai_connector/checks.py:85
 #: ckanext/ai_connector/templates/ai_connector/settings.html:25
-#: ckanext/ai_connector/templates/ai_connector/settings.html:116
+#: ckanext/ai_connector/templates/ai_connector/settings.html:121
 msgid "set on the server"
 msgstr "satt på servern"
 
-#: ckanext/ai_connector/checks.py:68
+#: ckanext/ai_connector/checks.py:89
 #, python-brace-format
 msgid ""
 "None needed: the AI server at {address} is set in the server's "
@@ -197,24 +216,24 @@ msgstr ""
 "konfiguration. Ber den om en nyckel, lägg in en på sidan AI-"
 "inställningar."
 
-#: ckanext/ai_connector/checks.py:71
+#: ckanext/ai_connector/checks.py:92
 msgid "No API key is found for the chosen key name."
 msgstr "Ingen API-nyckel hittas för det valda nyckelnamnet."
 
-#: ckanext/ai_connector/checks.py:72
+#: ckanext/ai_connector/checks.py:93
 msgid "Enter a key on the AI settings page, or set it on the server."
 msgstr "Ange en nyckel på sidan AI-inställningar, eller sätt den på servern."
 
-#: ckanext/ai_connector/checks.py:85
+#: ckanext/ai_connector/checks.py:106
 #, python-brace-format
 msgid "Model for {purpose}"
 msgstr "Modell för {purpose}"
 
-#: ckanext/ai_connector/checks.py:88
+#: ckanext/ai_connector/checks.py:109
 msgid "Choose the model again on the AI settings page."
 msgstr "Välj modellen igen på sidan AI-inställningar."
 
-#: ckanext/ai_connector/checks.py:92
+#: ckanext/ai_connector/checks.py:113
 #, python-brace-format
 msgid ""
 "A model is chosen for {consumer}'s purpose {purpose}, which no installed "
@@ -223,11 +242,11 @@ msgstr ""
 "En modell är vald för syftet {purpose} i {consumer}, men inget "
 "installerat tillägg anger det syftet."
 
-#: ckanext/ai_connector/checks.py:94
+#: ckanext/ai_connector/checks.py:115
 msgid "Remove the choice on the AI settings page, or ignore it."
 msgstr "Ta bort valet på sidan AI-inställningar, eller bortse från det."
 
-#: ckanext/ai_connector/checks.py:103
+#: ckanext/ai_connector/checks.py:124
 msgid ""
 "Choose a model and a key of the same service for it on the AI settings "
 "page."
@@ -451,27 +470,27 @@ msgid ""
 "the name."
 msgstr "Ett eget namn är bara för ”Annan tjänst…”. Välj den, eller töm namnet."
 
-#: ckanext/ai_connector/views.py:125
-msgid ""
-"The key is added. To use it, choose it under “API key” and write the "
-"model, then test the connection and save."
-msgstr ""
-"Nyckeln är tillagd. Välj den under ”API-nyckel” och skriv modellen för "
-"att använda den, testa sedan anslutningen och spara."
+#: ckanext/ai_connector/views.py:126
+msgid "The key is stored and is used at once, in place of the earlier one."
+msgstr "Nyckeln är inlagd och används direkt, i stället för den förra."
 
-#: ckanext/ai_connector/views.py:127
+#: ckanext/ai_connector/views.py:128
 msgid ""
-"The key is saved. To use it, choose a model of its service above, then "
-"test the connection and save."
-msgstr ""
-"Nyckeln är sparad. Välj en modell från dess tjänst ovan för att använda "
-"den, testa sedan anslutningen och spara."
+"The key is stored, but not in use yet. Next: choose it under “API key”, "
+"write the model, test the connection and Save."
+msgstr "Nyckeln är inlagd men används inte än. Nästa steg: välj den under ”API-nyckel”, skriv modellen, testa anslutningen och tryck Spara."
 
-#: ckanext/ai_connector/views.py:226
+#: ckanext/ai_connector/views.py:130
+msgid ""
+"The key is stored, but not in use yet. Next: choose a model of its "
+"service below, test the connection and Save."
+msgstr "Nyckeln är inlagd men används inte än. Nästa steg: välj en modell från dess tjänst nedan, testa anslutningen och tryck Spara."
+
+#: ckanext/ai_connector/views.py:229
 msgid "The AI settings from the server's configuration apply again."
 msgstr "AI-inställningarna från serverns konfiguration gäller igen."
 
-#: ckanext/ai_connector/views.py:254
+#: ckanext/ai_connector/views.py:260
 msgid "The AI settings are saved and apply now."
 msgstr "AI-inställningarna är sparade och gäller nu."
 
@@ -542,105 +561,119 @@ msgstr ""
 msgid "Setup"
 msgstr "Förutsättningar"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:45
+#: ckanext/ai_connector/templates/ai_connector/settings.html:47
 msgid "Something needs to be done before everything works:"
 msgstr "Något behöver göras innan allt fungerar:"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:46
+#: ckanext/ai_connector/templates/ai_connector/settings.html:48
+msgid ""
+"An API key is there, but no model is saved yet: choose a model below, "
+"test the connection and Save."
+msgstr "Det finns en API-nyckel, men ingen modell är sparad än: välj en modell nedan, testa anslutningen och tryck Spara."
+
+#: ckanext/ai_connector/templates/ai_connector/settings.html:49
+msgid "Not ready yet: no model is saved."
+msgstr "Inte klart än: ingen modell är sparad."
+
+#: ckanext/ai_connector/templates/ai_connector/settings.html:50
 msgid "Everything needed is in place."
 msgstr "Allt som behövs finns på plats."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:51
+#: ckanext/ai_connector/templates/ai_connector/settings.html:55
 msgid "OK"
 msgstr "OK"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:52
+#: ckanext/ai_connector/templates/ai_connector/settings.html:56
 msgid "Note"
 msgstr "Observera"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:53
+#: ckanext/ai_connector/templates/ai_connector/settings.html:57
 msgid "To do"
 msgstr "Att göra"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:56
+#: ckanext/ai_connector/templates/ai_connector/settings.html:60
 msgid "What to do:"
 msgstr "Gör så här:"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:65
+#: ckanext/ai_connector/templates/ai_connector/settings.html:69
 msgid "Use the server's values? This changes:"
 msgstr "Använda serverns värden? Det här ändras:"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:67
+#: ckanext/ai_connector/templates/ai_connector/settings.html:71
 msgid "Setting"
 msgstr "Inställning"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:67
+#: ckanext/ai_connector/templates/ai_connector/settings.html:71
 msgid "Now (saved here)"
 msgstr "Nu (sparat här)"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:67
+#: ckanext/ai_connector/templates/ai_connector/settings.html:71
 msgid "Becomes (the server's)"
 msgstr "Blir (serverns)"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:74
+#: ckanext/ai_connector/templates/ai_connector/settings.html:78
 msgid "Other values saved here, and the API keys entered here, stay."
 msgstr ""
 "Andra värden som sparats här, och API-nycklarna som angetts här, finns "
 "kvar."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:77
-#: ckanext/ai_connector/templates/ai_connector/settings.html:381
+#: ckanext/ai_connector/templates/ai_connector/settings.html:81
+#: ckanext/ai_connector/templates/ai_connector/settings.html:394
 msgid "Use the server's values"
 msgstr "Använd serverns värden"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:79
+#: ckanext/ai_connector/templates/ai_connector/settings.html:83
 msgid "Cancel"
 msgstr "Avbryt"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:88
+#: ckanext/ai_connector/templates/ai_connector/settings.html:92
 #, python-format
 msgid "The AI answered in %(seconds)s s with the model %(model)s."
 msgstr "AI:n svarade på %(seconds)s s med modellen %(model)s."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:89
-#: ckanext/ai_connector/templates/ai_connector/settings.html:325
+#: ckanext/ai_connector/templates/ai_connector/settings.html:93
+#: ckanext/ai_connector/templates/ai_connector/settings.html:338
 msgid "Test answer:"
 msgstr "Testsvar:"
 
 #: ckanext/ai_connector/templates/ai_connector/settings.html:94
-#: ckanext/ai_connector/templates/ai_connector/settings.html:327
+msgid "Nothing is saved yet: press Save to use these settings."
+msgstr "Inget är sparat än: tryck Spara för att använda inställningarna."
+
+#: ckanext/ai_connector/templates/ai_connector/settings.html:99
+#: ckanext/ai_connector/templates/ai_connector/settings.html:340
 msgid "The connection test failed:"
 msgstr "Testet av anslutningen misslyckades:"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:110
+#: ckanext/ai_connector/templates/ai_connector/settings.html:115
 msgid "Manage API keys"
 msgstr "Hantera API-nycklar"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:116
+#: ckanext/ai_connector/templates/ai_connector/settings.html:121
 msgid "a key added here goes before it"
 msgstr "en nyckel som läggs till här går före den"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:121
+#: ckanext/ai_connector/templates/ai_connector/settings.html:126
 msgid "a key for another service; removing it removes the name too"
 msgstr "en nyckel för en annan tjänst; när den tas bort försvinner namnet också"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:122
+#: ckanext/ai_connector/templates/ai_connector/settings.html:127
 msgid "if removed, the server's key is used"
 msgstr "tas den bort används serverns nyckel"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:123
+#: ckanext/ai_connector/templates/ai_connector/settings.html:128
 msgid "Remove"
 msgstr "Ta bort"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:129
+#: ckanext/ai_connector/templates/ai_connector/settings.html:134
 msgid "None yet."
 msgstr "Inga än."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:133
+#: ckanext/ai_connector/templates/ai_connector/settings.html:138
 msgid "Add an API key"
 msgstr "Lägg till en API-nyckel"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:134
+#: ckanext/ai_connector/templates/ai_connector/settings.html:139
 msgid ""
 "Adds a key without changing the model, for example before you switch "
 "service. The key is stored encrypted, goes only to the service you choose"
@@ -650,23 +683,23 @@ msgstr ""
 "byter tjänst. Nyckeln lagras krypterad, skickas bara till den tjänst du "
 "väljer som modell och visas aldrig igen, bara de fyra sista tecknen."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:139
+#: ckanext/ai_connector/templates/ai_connector/settings.html:144
 msgid "Service"
 msgstr "Tjänst"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:142
+#: ckanext/ai_connector/templates/ai_connector/settings.html:147
 msgid "has a key: this one replaces it"
 msgstr "har en nyckel: den här ersätter den"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:144
+#: ckanext/ai_connector/templates/ai_connector/settings.html:149
 msgid "Other service…"
 msgstr "Annan tjänst…"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:148
+#: ckanext/ai_connector/templates/ai_connector/settings.html:153
 msgid "Name of the key"
 msgstr "Nyckelns namn"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:149
+#: ckanext/ai_connector/templates/ai_connector/settings.html:154
 msgid ""
 "Only for another service: a name of your own that ends in _API_KEY, such "
 "as ACME_API_KEY. It is a label, never looked up among the server's "
@@ -676,19 +709,19 @@ msgstr ""
 "ACME_API_KEY. Det är en etikett och slås aldrig upp bland serverns "
 "variabler."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:154
+#: ckanext/ai_connector/templates/ai_connector/settings.html:159
 msgid "The key"
 msgstr "Nyckeln"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:160
+#: ckanext/ai_connector/templates/ai_connector/settings.html:165
 msgid "I understand that this key is sent to the service I choose as the model."
 msgstr "Jag förstår att nyckeln skickas till den tjänst jag väljer som modell."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:163
-msgid "Add the key"
-msgstr "Lägg till nyckeln"
+#: ckanext/ai_connector/templates/ai_connector/settings.html:168
+msgid "Store the key"
+msgstr "Lägg in nyckeln"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:174
+#: ckanext/ai_connector/templates/ai_connector/settings.html:179
 msgid ""
 "Start with the API key: add the key you got from your AI service under "
 "“Manage API keys” above. Then the model is chosen here, among that "
@@ -698,7 +731,7 @@ msgstr ""
 "under ”Hantera API-nycklar” ovan. Sedan väljs modellen här, bland den "
 "tjänstens modeller."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:176
+#: ckanext/ai_connector/templates/ai_connector/settings.html:181
 msgid ""
 "There is no API key yet, and this portal keeps its keys in the server "
 "configuration. Ask whoever runs the server to add one."
@@ -706,22 +739,22 @@ msgstr ""
 "Det finns ingen API-nyckel än, och den här portalen har sina nycklar i "
 "serverns konfiguration. Be den som driftar servern att lägga till en."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:194
-#: ckanext/ai_connector/templates/ai_connector/settings.html:285
+#: ckanext/ai_connector/templates/ai_connector/settings.html:199
+#: ckanext/ai_connector/templates/ai_connector/settings.html:290
 #, python-brace-format
 msgid "retires on {date}"
 msgstr "fasas ut {date}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:198
+#: ckanext/ai_connector/templates/ai_connector/settings.html:203
 msgid "Other model…"
 msgstr "Annan modell…"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:201
+#: ckanext/ai_connector/templates/ai_connector/settings.html:206
 #, python-brace-format
 msgid "Choose a model for {service}, then test the connection and save."
 msgstr "Välj en modell för {service}, testa sedan anslutningen och spara."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:202
+#: ckanext/ai_connector/templates/ai_connector/settings.html:207
 msgid ""
 "Write the model for this key: the service, a slash and the model. Then "
 "test the connection and save."
@@ -729,14 +762,14 @@ msgstr ""
 "Skriv modellen för den här nyckeln: tjänsten, ett snedstreck och "
 "modellen. Testa sedan anslutningen och spara."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:203
+#: ckanext/ai_connector/templates/ai_connector/settings.html:208
 #, python-brace-format
 msgid "There is no API key for {service} yet: add one under “API keys” below."
 msgstr ""
 "Det finns ingen API-nyckel för {service} än: lägg till en under ”API-"
 "nycklar” nedan."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:207
+#: ckanext/ai_connector/templates/ai_connector/settings.html:212
 #, python-brace-format
 msgid ""
 "The service retired this model on {date}: choose another one, test the "
@@ -745,13 +778,13 @@ msgstr ""
 "Tjänsten fasade ut den här modellen {date}: välj en annan, testa "
 "anslutningen och spara."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:209
+#: ckanext/ai_connector/templates/ai_connector/settings.html:214
 msgid "A suggested model is chosen: check it, then test the connection and save."
 msgstr ""
 "En föreslagen modell är vald: kontrollera den, testa sedan anslutningen "
 "och spara."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:210
+#: ckanext/ai_connector/templates/ai_connector/settings.html:215
 msgid ""
 "The list holds the models for the services whose key is set. A newer "
 "model that is not in the list can be written in full under “Other model”,"
@@ -763,22 +796,22 @@ msgstr ""
 " tjänsten, ett snedstreck och modellen, till exempel gemini/gemini-3.5"
 "-flash-lite. Prova med ”Testa anslutningen”."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:211
+#: ckanext/ai_connector/templates/ai_connector/settings.html:216
 #, python-brace-format
 msgid "The portal talks to the AI services through LiteLLM {version}."
 msgstr "Portalen talar med AI-tjänsterna genom LiteLLM {version}."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:224
+#: ckanext/ai_connector/templates/ai_connector/settings.html:229
 msgid "Choose an API key…"
 msgstr "Välj en API-nyckel…"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:231
+#: ckanext/ai_connector/templates/ai_connector/settings.html:236
 msgid "Add, replace or remove API keys under “Manage API keys” below."
 msgstr ""
 "Lägg till, byt eller ta bort API-nycklar under ”Hantera API-nycklar” "
 "nedan."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:232
+#: ckanext/ai_connector/templates/ai_connector/settings.html:237
 msgid ""
 "The keys are kept in the server configuration. Only their last four "
 "characters are shown, to tell them apart. To add or change a key, ask "
@@ -788,13 +821,13 @@ msgstr ""
 "visas, så att man kan skilja dem åt. Be den som driftar servern att lägga"
 " till eller byta en nyckel."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:244
+#: ckanext/ai_connector/templates/ai_connector/settings.html:249
 msgid ""
 "How long to wait for the AI to answer an ordinary call. Usually a few "
 "seconds."
 msgstr "Hur länge AI:n får svara på ett vanligt anrop. Oftast några sekunder."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:245
+#: ckanext/ai_connector/templates/ai_connector/settings.html:250
 msgid ""
 "How long to wait when the AI service fetches a web page itself and reads "
 "it (models that can). That usually takes a few seconds but can take "
@@ -804,28 +837,28 @@ msgstr ""
 "(modeller som kan det). Det tar oftast några sekunder men kan ta längre "
 "tid för stora sidor, så gränsen är längre."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:257
+#: ckanext/ai_connector/templates/ai_connector/settings.html:262
 msgid "Service address"
 msgstr "Tjänstens adress"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:257
+#: ckanext/ai_connector/templates/ai_connector/settings.html:262
 msgid "only in the server configuration"
 msgstr "bara i serverns konfiguration"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:261
+#: ckanext/ai_connector/templates/ai_connector/settings.html:266
 msgid "Test the connection"
 msgstr "Testa anslutningen"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:262
-#: ckanext/ai_connector/templates/ai_connector/settings.html:360
+#: ckanext/ai_connector/templates/ai_connector/settings.html:267
+#: ckanext/ai_connector/templates/ai_connector/settings.html:373
 msgid "Save"
 msgstr "Spara"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:273
+#: ckanext/ai_connector/templates/ai_connector/settings.html:278
 msgid "Models for different purposes"
 msgstr "Modeller för olika syften"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:275
+#: ckanext/ai_connector/templates/ai_connector/settings.html:280
 msgid ""
 "An extension can use the AI for several things. Each can have a model of "
 "its own, for example a fast, inexpensive one for translation and a "
@@ -839,12 +872,12 @@ msgstr ""
 "ovan. Nyckeln är den för modellens tjänst om du inte väljer en annan; den"
 " skickas aldrig till en annan tjänst."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:276
+#: ckanext/ai_connector/templates/ai_connector/settings.html:281
 #, python-brace-format
 msgid "The default model is now {model}."
 msgstr "Standardmodellen är nu {model}."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:277
+#: ckanext/ai_connector/templates/ai_connector/settings.html:282
 msgid ""
 "An extension that offers this lists its purposes here. An extension that "
 "does not offer it uses the default model and is not listed."
@@ -852,15 +885,15 @@ msgstr ""
 "Ett tillägg som erbjuder det här listar sina syften här. Ett tillägg som "
 "inte gör det använder standardmodellen och syns inte här."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:278
+#: ckanext/ai_connector/templates/ai_connector/settings.html:283
 msgid "The models for the purposes are saved and apply now."
 msgstr "Modellerna för syftena är sparade och gäller nu."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:279
+#: ckanext/ai_connector/templates/ai_connector/settings.html:284
 msgid "No installed extension offers purposes of its own yet."
 msgstr "Inget installerat tillägg erbjuder egna syften än."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:280
+#: ckanext/ai_connector/templates/ai_connector/settings.html:285
 msgid ""
 "Set up the default model above first; then a model can be chosen for each"
 " purpose."
@@ -868,22 +901,22 @@ msgstr ""
 "Ställ in standardmodellen ovan först; sedan kan en modell väljas för "
 "varje syfte."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:291
-#: ckanext/ai_connector/templates/ai_connector/settings.html:368
+#: ckanext/ai_connector/templates/ai_connector/settings.html:296
+#: ckanext/ai_connector/templates/ai_connector/settings.html:381
 msgid "Save the models for the purposes"
 msgstr "Spara modellerna för syftena"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:296
+#: ckanext/ai_connector/templates/ai_connector/settings.html:301
 #, python-brace-format
 msgid "Models of their own: {own} of {count}"
 msgstr "Egen modell: {own} av {count}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:298
+#: ckanext/ai_connector/templates/ai_connector/settings.html:303
 #, python-brace-format
 msgid "Test the purposes of {extension}"
 msgstr "Testa syftena för {extension}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:309
+#: ckanext/ai_connector/templates/ai_connector/settings.html:322
 msgid ""
 "No installed extension uses this purpose now. Empty the model to remove "
 "the choice."
@@ -891,77 +924,77 @@ msgstr ""
 "Inget installerat tillägg använder det här syftet nu. Töm modellen för "
 "att ta bort valet."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:310
+#: ckanext/ai_connector/templates/ai_connector/settings.html:323
 msgid "A model of its own"
 msgstr "Egen modell"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:311
+#: ckanext/ai_connector/templates/ai_connector/settings.html:324
 msgid "Uses the default model"
 msgstr "Använder standardmodellen"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:313
+#: ckanext/ai_connector/templates/ai_connector/settings.html:326
 msgid "Changed, not saved"
 msgstr "Ändrad, inte sparad"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:314
+#: ckanext/ai_connector/templates/ai_connector/settings.html:327
 msgid "Saved. It applies now."
 msgstr "Sparat. Det gäller nu."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:315
+#: ckanext/ai_connector/templates/ai_connector/settings.html:328
 msgid "Nothing on this row has changed."
 msgstr "Inget på den här raden har ändrats."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:318
-#: ckanext/ai_connector/templates/ai_connector/settings.html:325
+#: ckanext/ai_connector/templates/ai_connector/settings.html:331
+#: ckanext/ai_connector/templates/ai_connector/settings.html:338
 #, python-format
 msgid "Answered in %(seconds)s s with %(model)s."
 msgstr "Svarade på %(seconds)s s med %(model)s."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:335
+#: ckanext/ai_connector/templates/ai_connector/settings.html:348
 msgid "The default model"
 msgstr "Standardmodellen"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:338
+#: ckanext/ai_connector/templates/ai_connector/settings.html:351
 msgid "Empty the field: the default model, and every model in the list"
 msgstr "Töm fältet: standardmodellen, och alla modeller i listan"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:339
+#: ckanext/ai_connector/templates/ai_connector/settings.html:352
 #, python-brace-format
 msgid "Empty the model for {purpose}"
 msgstr "Töm modellen för {purpose}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:341
+#: ckanext/ai_connector/templates/ai_connector/settings.html:354
 msgid "The saved choice cannot be read. Choose the model again."
 msgstr "Det sparade valet går inte att läsa. Välj modellen igen."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:344
+#: ckanext/ai_connector/templates/ai_connector/settings.html:357
 #, python-brace-format
 msgid "API key for {purpose}"
 msgstr "API-nyckel för {purpose}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:345
+#: ckanext/ai_connector/templates/ai_connector/settings.html:358
 msgid "The key of the model's service"
 msgstr "Nyckeln för modellens tjänst"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:355
+#: ckanext/ai_connector/templates/ai_connector/settings.html:368
 #, python-brace-format
 msgid "Test the model for {purpose}"
 msgstr "Testa modellen för {purpose}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:355
+#: ckanext/ai_connector/templates/ai_connector/settings.html:368
 msgid "Test"
 msgstr "Testa"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:360
+#: ckanext/ai_connector/templates/ai_connector/settings.html:373
 #, python-brace-format
 msgid "Save the model for {purpose}"
 msgstr "Spara modellen för {purpose}"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:369
+#: ckanext/ai_connector/templates/ai_connector/settings.html:382
 msgid "Test all purposes"
 msgstr "Testa alla syften"
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:370
+#: ckanext/ai_connector/templates/ai_connector/settings.html:383
 msgid ""
 "Tests the models as they are in the fields, without saving: one short "
 "call for each model and key."
@@ -969,8 +1002,11 @@ msgstr ""
 "Testar modellerna som de står i fälten, utan att spara: ett kort anrop "
 "per modell och nyckel."
 
-#: ckanext/ai_connector/templates/ai_connector/settings.html:383
+#: ckanext/ai_connector/templates/ai_connector/settings.html:396
 #, python-brace-format
 msgid "For: {fields}"
 msgstr "Gäller: {fields}"
+
+#~ msgid "Add the key"
+#~ msgstr "Lägg till nyckeln"
 

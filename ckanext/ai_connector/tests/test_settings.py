@@ -353,6 +353,44 @@ def test_a_key_pasted_for_the_wrong_service_is_refused():
 
 # --- the API -----------------------------------------------------------------
 
+def test_in_ckan_s_docker_image_without_a_secret_from_the_environment_the_checks_warn_but_the_ai_still_works(
+        monkeypatch, tmp_path):
+    """ckan-docker draws a new SECRET_KEY in each new container unless the environment sets one; keys entered on the
+    page would then be lost at the next rebuild. A note, not an error: nothing is broken yet."""
+    from ckanext.ai_connector import checks
+
+    script = tmp_path / "start_ckan.sh"
+    monkeypatch.setattr(checks, "DOCKER_START_SCRIPT", str(script))
+    for name in checks.SECRET_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    assert "ai_secret" not in {c["key"] for c in checks.run_checks()}   # not in such an image
+    script.write_text("#!/bin/sh\n")
+    found = [c for c in checks.run_checks() if c["key"] == "ai_secret"]
+    assert len(found) == 1 and found[0]["status"] == checks.WARN and "CKAN___SECRET_KEY" in found[0]["fix"]
+    monkeypatch.setenv("CKAN_SECRET_KEY", "a-name-ckanext-envvars-does-not-map-to-SECRET_KEY")
+    assert "ai_secret" in {c["key"] for c in checks.run_checks()}
+    monkeypatch.setenv("CKAN___SECRET_KEY", "a-stable-secret-from-the-environment")
+    assert "ai_secret" not in {c["key"] for c in checks.run_checks()}
+    monkeypatch.setattr(keys, "can_store_keys", lambda: False)   # no keys on the page: nothing to lose
+    monkeypatch.delenv("CKAN___SECRET_KEY")
+    assert "ai_secret" not in {c["key"] for c in checks.run_checks()}
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_the_secret_note_is_there_also_when_everything_else_is_in_place(monkeypatch, tmp_path):
+    from ckanext.ai_connector import checks
+
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    script = tmp_path / "start_ckan.sh"
+    script.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(checks, "DOCKER_START_SCRIPT", str(script))
+    monkeypatch.delenv("CKAN___SECRET_KEY", raising=False)
+    found = {c["key"]: c["status"] for c in checks.run_checks()}
+    assert found["ai_model"] == found["ai_key"] == checks.OK and found["ai_secret"] == checks.WARN
+    assert api.is_ready()   # a note, not a reason the AI cannot be used
+
+
 @pytest.mark.ckan_config(P + "model", "gemini/test")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_ready_needs_a_model_and_a_key_and_says_why_not(monkeypatch):
@@ -583,10 +621,14 @@ def test_the_first_time_the_key_comes_first_can_be_saved_alone_and_then_a_model_
     assert 'id="ai_model"' not in page and 'value="test"' not in page   # no model field and nothing to test yet
     assert page.index('id="add-key"') < page.index("Start with the API key")   # the keys section comes first
 
-    app.post("/ckan-admin/ai", data={"step": "add_custom_key", "custom_service": "GEMINI_API_KEY", "custom_name": "", "custom_key": PAGE_KEY,
-                  "custom_confirm": "1"}, headers={"Authorization": token})
+    assert "Store the key" in page   # not "Add the key": storing it is not the last step
+    page = app.post("/ckan-admin/ai", data={"step": "add_custom_key", "custom_service": "GEMINI_API_KEY", "custom_name": "",
+                    "custom_key": PAGE_KEY, "custom_confirm": "1"}, headers={"Authorization": token},
+                    follow_redirects=True).body
     settings.forget_rows()
     assert keys.stored_key("GEMINI_API_KEY") == PAGE_KEY and not model.get_system_info(P + "model")
+    # (The flash message, "The key is stored, but not in use yet", needs a session; an API token has none.)
+    assert "An API key is there, but no model is saved yet" in page and "Everything needed is in place" not in page
 
     page = app.get("/ckan-admin/ai", headers={"Authorization": token}).body
     assert "Start with the API key" not in page and "A suggested model is chosen" in page
@@ -646,6 +688,46 @@ def test_a_test_uses_a_saved_value(people, monkeypatch):
                         lambda self, consumer, **options: original(self, consumer, transport=transport, **options))
     assert call("ai_connector_test", people["sysadmin"])["success"]
     assert [c.model for c in seen] == ["gemini/saved-on-the-page"]
+
+
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_a_test_on_the_page_says_that_nothing_is_saved_until_save(people, app, monkeypatch):
+    """A test that worked with values not saved (or with no model saved) says that Save is needed; once they are
+    saved, the same test does not."""
+    _fresh_config_cache()
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    transport, seen = _answering('{"answer": "Paris"}')
+    original = ConnectionSettings.client
+    monkeypatch.setattr(ConnectionSettings, "client",
+                        lambda self, consumer, **options: original(self, consumer, transport=transport, **options))
+    token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
+    form = {"model": "gemini/gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY", "timeout_seconds": "30",
+            "page_read_timeout_seconds": "180"}
+    page = app.post("/ckan-admin/ai", data=dict(form, step="test"), headers={"Authorization": token}).body
+    assert "The AI answered" in page and "Nothing is saved yet: press Save" in page
+    assert not model.get_system_info(P + "model")
+    assert "Not ready yet: no model is saved" not in page   # a key is there: the summary names the next steps
+    assert "An API key is there, but no model is saved yet" in page
+
+    app.post("/ckan-admin/ai", data=dict(form, step="save"), headers={"Authorization": token})
+    settings.forget_rows()
+    page = app.post("/ckan-admin/ai", data=dict(form, step="test"), headers={"Authorization": token}).body
+    assert "The AI answered" in page and "Nothing is saved yet" not in page
+    assert "Everything needed is in place" in page
+    # A model is saved, but the test is of another one: still nothing saved.
+    page = app.post("/ckan-admin/ai", data=dict(form, model="gemini/gemini-3.5-flash", step="test"),
+                    headers={"Authorization": token}).body
+    assert "The AI answered" in page and "Nothing is saved yet: press Save" in page
+    assert settings.value("model") == "gemini/gemini-3.5-flash-lite"
+
+
+def test_without_any_key_or_model_the_summary_says_it_is_not_ready(people, app, monkeypatch):
+    _fresh_config_cache()
+    for env in keys.PROVIDER_KEYS.values():
+        monkeypatch.delenv(env, raising=False)
+    token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
+    page = app.get("/ckan-admin/ai", headers={"Authorization": token}).body
+    assert "Not ready yet: no model is saved." in page and "Everything needed is in place" not in page
 
 
 # --- the command -------------------------------------------------------------

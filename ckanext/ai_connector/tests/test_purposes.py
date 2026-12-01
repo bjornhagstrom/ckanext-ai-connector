@@ -681,3 +681,11 @@ def test_before_any_key_the_section_says_to_set_up_the_default_model_first(app, 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     page = app.get("/ckan-admin/ai", headers=_headers()).body
     assert "Set up the default model above first" in page and 'name="purpose_model.my_extension.translate"' not in page
+
+
+def test_a_stored_key_counts_as_in_use_when_a_purpose_uses_it():
+    from ckanext.ai_connector import views
+    assert views._key_in_use("GEMINI_API_KEY")   # the connection's
+    assert not views._key_in_use("ANTHROPIC_API_KEY")
+    purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
+    assert views._key_in_use("ANTHROPIC_API_KEY")   # a purpose's: a new key applies at once there too

@@ -65,6 +65,13 @@ def _key_service(name):
     return next((service for service, env in keys.PROVIDER_KEYS.items() if env == name), "")
 
 
+def _key_in_use(name):
+    """Whether a key of this name is read at the next call: by the saved connection or by a saved purpose."""
+    if settings.value("model") and settings.value("api_key_env") == name:
+        return True
+    return any(row["model"] and row["api_key_env"] == name for row in purposes.saved())
+
+
 def _context():
     user = toolkit.current_user
     return {"user": user.name if user.is_authenticated else ""}
@@ -121,10 +128,13 @@ def settings_page():
                 except toolkit.ValidationError as error:
                     errors = error.error_dict
                 else:
-                    if service == "other":
-                        toolkit.h.flash_success(_("The key is added. To use it, choose it under “API key” and write the model, then test the connection and save."))
+                    if _key_in_use(name):
+                        # It replaces a key already in use (the connection's or a purpose's): it applies at once.
+                        toolkit.h.flash_success(_("The key is stored and is used at once, in place of the earlier one."))
+                    elif service == "other":
+                        toolkit.h.flash_success(_("The key is stored, but not in use yet. Next: choose it under “API key”, write the model, test the connection and Save."))
                     else:
-                        toolkit.h.flash_success(_("The key is saved. To use it, choose a model of its service above, then test the connection and save."))
+                        toolkit.h.flash_success(_("The key is stored, but not in use yet. Next: choose a model of its service below, test the connection and Save."))
                     return toolkit.redirect_to(here)   # at the top: the confirmation, and the model to choose next
         if step == "save_purposes":
             # A row's own Save sends the whole form, but only that row is saved; the others keep what is typed in them.
@@ -234,6 +244,9 @@ def settings_page():
         elif step == "test":
             try:
                 test = toolkit.get_action("ai_connector_test")(context, dict(submitted))
+                # The test saves nothing: say so when the fields differ from what applies, or no model is saved.
+                test["unsaved"] = not settings.value("model") or any(
+                    submitted[name] and submitted[name] != settings.value(name) for name in settings.FIELDS)
             except toolkit.ValidationError as error:
                 errors = error.error_dict
         else:
