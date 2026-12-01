@@ -100,6 +100,10 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
 ### Setup checks
 
 - **Setup checks** on the page, and `ckan -c $CKAN_INI ai-connector doctor` on the command line: plugin, libraries, model, key.
+- **Through the API**, for sysadmins: `ai_connector_status` gives the same checks and calls no AI service;
+  `ai_connector_test` makes the same one short call as *Test the connection*, with the settings in force (the page's,
+  else the server's) or with values given on top of them (for example `{"model": "gemini/gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY"}`),
+  without saving. It returns whether the call worked, the time and the answer, never a key.
 
 ## Security
 
@@ -124,13 +128,17 @@ See [SECURITY.md](SECURITY.md) for the trust boundaries and how to report a vuln
 pip install ckanext-ai-connector
 ```
 
-This installs LiteLLM, `cryptography` and `jsonschema` too. LiteLLM is required from 1.102.1, the first release tested
-here that installs on Python 3.14 (CKAN 2.12's images); releases 1.83.8 to 1.93.0.dev3 declare `Requires-Python <3.14`.
-The package allows any later 1.x; to build an image that never picks up a newer LiteLLM unseen, install the version you
-tested first, for example `pip install "litellm==1.102.1"`.
+This installs LiteLLM, `cryptography` and `jsonschema` too. **Pin LiteLLM** to the release you have tested, for example
+`pip install ckanext-ai-connector "litellm==1.102.1"`: the package allows any later 1.x, and an image built without a
+pin picks up a newer LiteLLM unseen. LiteLLM is required from 1.102.1, the first release tested here that installs on
+Python 3.14 (CKAN 2.12's images); releases 1.83.8 to 1.93.0.dev3 declare `Requires-Python <3.14`.
+
+LiteLLM brings some sixty packages of its own, and may move a version CKAN pins (on CKAN 2.11.6 with LiteLLM 1.111.1,
+`click` 8.1.7 became 8.5.1; CKAN worked, and `pip check` found nothing). Install into a test environment first and run `pip check`.
 
 Add `ai_connector` to `ckan.plugins` and restart CKAN. That is enough: open *AI settings*, add an API key under *Manage
-API keys*, choose a model, press *Test the connection*, and *Save*.
+API keys*, choose a model, press *Test the connection*, and *Save*. The test saves nothing: until *Save*, the setup
+checks still say that no model is set.
 
 To give the portal base settings from the server instead (or as well), put the key in an environment variable and set
 the model in the configuration. In an ini file:
@@ -141,16 +149,36 @@ ckanext.ai_connector.model = gemini/gemini-3.5-flash-lite
 ckanext.ai_connector.api_key_env = GEMINI_API_KEY
 ```
 
-or, with CKAN's Docker images, in the environment:
+or, with CKAN's Docker images, in the environment (`envvars` last):
 
 ```env
-CKAN__PLUGINS=... ai_connector
+CKAN__PLUGINS="... ai_connector envvars"
 CKANEXT__AI_CONNECTOR__MODEL=gemini/gemini-3.5-flash-lite
 CKANEXT__AI_CONNECTOR__API_KEY_ENV=GEMINI_API_KEY
 GEMINI_API_KEY=<the key>
 ```
 
 Restart CKAN, open *AI settings* and press *Test the connection*.
+
+### With CKAN's Docker images
+
+In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `ckan/Dockerfile`. The image runs as the
+user `ckan`, but its Python packages belong to `ckan-sys`, so switch user for the install:
+
+```dockerfile
+USER ckan-sys
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.2" "litellm==1.102.1"
+USER ckan
+```
+
+Add the plugin in `.env`, before `envvars`, which stays last (CKAN lets the plugins read the configuration in reverse
+order, and `envvars` must copy the environment into it before the others read it):
+
+```env
+CKAN__PLUGINS="image_view text_view datatables_view datastore datapusher ai_connector envvars"
+```
+
+Then rebuild the image and recreate the container: `docker compose up -d --build ckan`.
 
 ## Configuration
 

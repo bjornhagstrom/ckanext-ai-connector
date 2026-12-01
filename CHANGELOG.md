@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [Unreleased]
+
+### Changed
+
+- The README says how to install in CKAN's Docker images (in `ckan/Dockerfile`, as `ckan-sys`, with `envvars` last in
+  `CKAN__PLUGINS`), pins LiteLLM in the install command, says what LiteLLM's dependencies may move, that the test saves
+  nothing until *Save*, and documents the actions `ai_connector_status` and `ai_connector_test`.
+
 ## [0.3.2] - 2026-11-29
 
 ### Added
