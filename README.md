@@ -16,7 +16,7 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.3; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.4; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
@@ -163,12 +163,13 @@ Restart CKAN, open *AI settings* and press *Test the connection*.
 
 ### With CKAN's Docker images
 
-In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `ckan/Dockerfile`. The image runs as the
-user `ckan`, but its Python packages belong to `ckan-sys`, so switch user for the install:
+In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `ckan/Dockerfile`, anywhere after its
+`FROM` line (the end of the file is fine). The image runs as the user `ckan`, but its Python packages belong to
+`ckan-sys`, so switch user for the install:
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.3" "litellm==1.102.1"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.4" "litellm==1.102.1"
 USER ckan
 ```
 

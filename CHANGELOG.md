@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.3.4] - 2026-12-02
+
+### Changed
+
+- The README says where the install lines go in ckan-docker's `ckan/Dockerfile` (anywhere after `FROM`).
+
 ## [0.3.3] - 2026-12-01
 
 ### Added
