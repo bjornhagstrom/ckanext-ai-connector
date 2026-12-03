@@ -16,7 +16,7 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.4; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.5; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
@@ -95,12 +95,13 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
   (`SECRET`, `PASSWORD`, `TOKEN`, `POSTGRES`, `CKAN` ...) are refused. A key that looks like another service's key is caught
   before it is stored. No key is ever written to a log.
 
-![Manage API keys: the keys there are, with their last four characters only, and a form to add one for a service chosen in a list](docs/images/api-keys.jpg)
+![Manage API keys: the keys there are, with their last four characters only (covered in this picture), and a form to add one for a service chosen in a list](docs/images/api-keys.jpg)
 
 ### Setup checks
 
 - **Setup checks** on the page, and `ckan -c $CKAN_INI ai-connector doctor` on the command line: plugin, libraries, model, key,
-  and, in CKAN's Docker images, whether the portal secret (`SECRET_KEY`) is fixed.
+  and, in CKAN's Docker images, whether the portal secret (`SECRET_KEY`) is fixed. What is in order is listed too
+  (`doctor` marks each line `ok`, `warning` or `ERROR`).
 - **Through the API**, for sysadmins: `ai_connector_status` gives the same checks and calls no AI service;
   `ai_connector_test` makes the same one short call as *Test the connection*, with the settings in force (the page's,
   else the server's) or with values given on top of them (for example `{"model": "gemini/gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY"}`),
@@ -169,7 +170,7 @@ In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `c
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.4" "litellm==1.102.1"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.5" "litellm==1.102.1"
 USER ckan
 ```
 

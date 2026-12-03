@@ -16,6 +16,16 @@ def _check(key, status, title, detail="", fix=""):
     return {"key": key, "status": status, "title": title, "detail": detail, "fix": fix}
 
 
+def _installed(name):
+    """The name and installed version of a library, as pip shows them."""
+    try:
+        from importlib.metadata import version
+
+        return "%s %s" % (name, version(name))
+    except Exception:
+        return name
+
+
 def _plugin_loaded():
     try:
         from ckan.plugins import plugin_loaded
@@ -52,11 +62,15 @@ def run_checks():
     if not _plugin_loaded():
         checks.append(_check("ai_plugin", ERROR, _("AI connection"), _("The ai_connector plugin is not switched on."),
                              _("Add ai_connector to ckan.plugins.")))
+    else:
+        checks.append(_check("ai_plugin", OK, _("AI connection"), _("The ai_connector plugin is on.")))
     missing = [name for name in ("litellm", "cryptography") if importlib.util.find_spec(name) is None]
     if missing:
         checks.append(_check("ai_library", ERROR, _("AI library"),
                              _("Software that the AI connection needs is not installed: {names}.").format(names=", ".join(missing)),
                              "pip install ckanext-ai-connector"))
+    else:
+        checks.append(_check("ai_library", OK, _("AI library"), ", ".join(_installed(name) for name in ("litellm", "cryptography"))))
     with settings.reading():
         model_name = settings.value("model")
         if not model_name:

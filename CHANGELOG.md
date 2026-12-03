@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.3.5] - 2026-12-03
+
+### Changed
+
+- `doctor`, the setup checks on the page and the action `ai_connector_status` also list the plugin and the libraries
+  (with their versions) when they are in order, so before a model is chosen one sees that the rest is fine.
+
 ## [0.3.4] - 2026-12-02
 
 ### Changed

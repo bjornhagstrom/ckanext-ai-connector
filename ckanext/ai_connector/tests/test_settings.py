@@ -823,3 +823,14 @@ def test_a_saved_model_past_its_retirement_date_is_named_on_the_page(people, app
     monkeypatch.setitem(litellm.model_cost, "anthropic/claude-gone",
                         {"litellm_provider": "anthropic", "mode": "chat", "deprecation_date": "2999-01-01"})
     assert "data-model-retired" not in app.get("/ckan-admin/ai", headers={"Authorization": token}).body
+
+
+def test_the_checks_also_show_what_is_in_order_without_a_model(monkeypatch):
+    """doctor lists every check: before a model is chosen one sees that the plugin and the libraries are fine."""
+    from ckanext.ai_connector import checks
+
+    monkeypatch.setattr(settings, "value", lambda name: "")
+    found = {c["key"]: c for c in checks.run_checks()}
+    assert found["ai_plugin"]["status"] == checks.OK
+    assert found["ai_library"]["status"] == checks.OK and "litellm " in found["ai_library"]["detail"]
+    assert found["ai_model"]["status"] == checks.WARN
