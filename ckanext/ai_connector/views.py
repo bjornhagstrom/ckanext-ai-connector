@@ -255,7 +255,8 @@ def settings_page():
                 # never one of another service than the model (the key would be sent there).
                 from ckanext.ai_connector.connection import pairing_error
 
-                mismatch = pairing_error(submitted["model"] or settings.value("model"),
+                # An empty model field forgets the saved model (settings.save): the server's model is the one then paired.
+                mismatch = pairing_error(submitted["model"] or settings.server_default("model"),
                                          submitted["api_key_env"] or settings.value("api_key_env"),
                                          settings.value("api_base"))
                 if mismatch:

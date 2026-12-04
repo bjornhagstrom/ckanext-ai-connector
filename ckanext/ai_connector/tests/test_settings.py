@@ -192,6 +192,22 @@ def test_an_unreadable_stored_key_turns_the_ai_off_also_for_the_client_when_the_
     assert "cannot be read" in str(raised.value) and SECRET not in str(raised.value)
 
 
+@pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_a_key_name_outside_the_allowlist_is_never_read_for_the_default_connection(monkeypatch):
+    """A row in the database must not decide which variable is read (the allowlist narrowed since it was saved, or the row
+    written some other way): is_ready(), the checks and client() agree, and the variable is not sent."""
+    monkeypatch.setenv("POSTGRES_PASSWORD", SECRET)
+    _fresh_config_cache()
+    model.set_system_info(P + "api_key_env", "POSTGRES_PASSWORD")
+    settings.forget_rows()
+    assert settings.value("api_key_env") == "POSTGRES_PASSWORD"
+    assert not api.is_ready() and "not one of the allowed keys" in api.unavailable_reason()
+    with pytest.raises(api.AIConfigurationError) as raised:
+        api.client("my_extension")
+    assert "not one of the allowed keys" in str(raised.value) and SECRET not in str(raised.value)
+
+
 def test_a_key_for_another_service_is_never_read_from_the_environment(monkeypatch):
     keys.add_custom_key("acme_api_key", PAGE_KEY.replace("AIzaSy", "acme"), user="boss")
     monkeypatch.setenv("ACME_API_KEY", "from-the-environment-0000000000")
@@ -596,6 +612,23 @@ def test_an_empty_model_field_sets_nothing_so_a_key_is_saved_while_the_server_ha
     assert keys.stored_key("GEMINI_API_KEY") == PAGE_KEY and not model.get_system_info(P + "model")
     assert settings.stored("timeout_seconds") == "45"   # the save went through with an empty model field
     assert settings.value("model") == "gemini/gemini-3.5-flash-lite"
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_an_empty_model_field_is_paired_with_the_server_s_model_not_the_saved_one(people, app, monkeypatch):
+    """An empty model field forgets the saved model: the key chosen must suit the server's model, which then applies."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)   # a key is set: the page shows the connection's form, not the first steps
+    _fresh_config_cache()
+    call("config_option_update", people["sysadmin"],
+         **{P + "model": "anthropic/claude-haiku-4-5", P + "api_key_env": "ANTHROPIC_API_KEY"})
+    token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
+    form = {"model": "", "api_key_env": "ANTHROPIC_API_KEY", "timeout_seconds": "30", "page_read_timeout_seconds": "180",
+            "step": "save"}
+    page = app.post("/ckan-admin/ai", data=form, headers={"Authorization": token}).body
+    assert "not for the model gemini/gemini-3.5-flash-lite" in page and SECRET not in page
+    settings.forget_rows()
+    assert settings.value("model") == "anthropic/claude-haiku-4-5"   # nothing saved, nothing forgotten
 
 
 def test_with_a_key_of_its_own_the_page_does_not_ask_to_start_with_the_key(people, app, monkeypatch):
