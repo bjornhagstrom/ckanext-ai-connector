@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- The default connection checks its key against the allowed keys before every call, as a purpose's model already did: a
+  key name saved before the allowlist was narrowed, or written to the database some other way, is refused and named in
+  the setup checks, never read.
+- Saving the settings with the model field empty checks the key against the server's model, the one that then applies,
+  not against the saved model that the save forgets.
+
 ## [0.3.5] - 2026-12-03
 
 ### Changed

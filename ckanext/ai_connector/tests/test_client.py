@@ -173,7 +173,9 @@ def test_a_model_that_refuses_a_temperature_is_asked_again_without_it():
     assert "temperature" in seen[0] and "temperature" not in seen[1]
 
 
-def test_an_own_server_gets_its_address_and_needs_no_key():
+@pytest.mark.ckan_config("ckanext.ai_connector.api_key_envs", "LOCAL_AI_KEY NO_SUCH_KEY_HERE")
+@pytest.mark.usefixtures("clean_db")   # key() reads the allowlist, which includes the keys added on the settings page
+def test_an_own_server_gets_its_address_and_needs_no_key(ckan_config):
     from ckanext.ai_connector.connection import ConnectionSettings
 
     seen = []
@@ -187,6 +189,9 @@ def test_an_own_server_gets_its_address_and_needs_no_key():
     assert seen[0]["api_base"] == "https://ai.example.org/v1"
     with pytest.raises(AIConfigurationError):
         ConnectionSettings(model="acme/x", api_key_env="NO_SUCH_KEY_HERE").key()   # missing, not a mismatch
+    with pytest.raises(AIConfigurationError) as raised:
+        ConnectionSettings(model="openai/local", api_key_env="POSTGRES_PASSWORD", api_base="https://ai.example.org/v1").key()
+    assert "not one of the allowed keys" in str(raised.value)   # never read, also for an own server
 
 
 def test_a_fake_client_from_a_callable_and_more_calls_than_answers():

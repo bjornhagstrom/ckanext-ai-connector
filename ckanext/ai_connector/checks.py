@@ -88,6 +88,12 @@ def run_checks():
     mismatch = pairing_error(model_name, env, api_base) if env else ""
     if not env:
         checks.append(_check("ai_key", ERROR, _("API key"), _("No key is chosen."), _("Choose a key on the AI settings page.")))
+    elif env not in keys.allowed_key_envs():
+        # Every call would be refused (ConnectionSettings.key): the allowlist was narrowed, or the row written some other way.
+        checks.append(_check("ai_key", ERROR, _("API key"),
+                             _("The key {name} is not one of the allowed keys. Choose another on the AI settings page.").format(
+                                 name=env),
+                             _("Choose a key on the AI settings page.")))
     elif mismatch:
         # Every call would be refused: the key belongs to another service than the model.
         checks.append(_check("ai_key", ERROR, _("API key"), mismatch,

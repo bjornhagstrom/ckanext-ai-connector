@@ -153,6 +153,13 @@ class ConnectionSettings:
         another service than the model (it would be sent there)."""
         if not self.api_key_env:
             raise AIConfigurationError(_("The name of the environment variable for the AI key is missing."))
+        from ckanext.ai_connector import keys
+
+        if self.api_key_env not in keys.allowed_key_envs():
+            # Checked when it was saved, and again here: the allowlist may have been narrowed since, or the row written some
+            # other way. Never read another variable.
+            raise AIConfigurationError(_("The key {name} is not one of the allowed keys. Choose another on the AI settings "
+                                         "page.").format(name=self.api_key_env))
         mismatch = pairing_error(self.model, self.api_key_env, self.api_base)
         if mismatch:
             raise AIConfigurationError(mismatch)
