@@ -789,6 +789,51 @@ def test_a_retired_model_is_left_out_and_one_being_retired_is_marked_and_never_r
     assert keys._iso_date("date when the model becomes deprecated in the format YYYY-MM-DD") == ""   # the sample row
 
 
+def test_an_alias_reads_pages_like_its_dated_version_in_the_list_and_the_check(monkeypatch):
+    # Browser test 2026-12-04: the check said claude-haiku-4-5 can read web pages itself, the model list did not; the
+    # catalogue marks only claude-haiku-4-5-20251001.
+    import litellm
+
+    from ckanext.ai_connector import checks
+
+    chat = {"litellm_provider": "anthropic", "mode": "chat", "supports_response_schema": True}
+    gemini = dict(chat, litellm_provider="gemini")
+    monkeypatch.setattr(litellm, "model_cost", {
+        "claude-haiku-4-5": dict(chat),
+        "claude-haiku-4-5-20251001": dict(chat, supports_web_search=True),
+        "claude-old-3": dict(chat),
+        "claude-model-128": dict(chat, supports_web_search=True),   # three digits are no version of a Claude model
+        "claude-sonnet-9-20270101": dict(chat, supports_web_search=True),
+        "claude-sonnet-9-20280101": dict(chat),                      # the newest version decides for the alias
+        "gemini/gemini-2.0-flash-001": dict(gemini, supports_url_context=True),
+        "gemini/gemini-2.0-flash": dict(gemini),
+        "gemini-9-pro": dict(gemini, litellm_provider="vertex_ai-language-models", supports_url_context=True),
+        "openrouter/google/gemini-x": dict(gemini, litellm_provider="openrouter", supports_url_context=True),
+    })
+    monkeypatch.setattr(keys, "allowed_key_envs", lambda: {"ANTHROPIC_API_KEY", "GEMINI_API_KEY"})
+    monkeypatch.setattr(keys, "effective_key", lambda env: "set")
+    rows = {row["model"]: row["page_read"] for row in keys.model_suggestions()}
+    assert rows == {"anthropic/claude-haiku-4-5": True, "anthropic/claude-haiku-4-5-20251001": True,
+                    "anthropic/claude-old-3": False, "anthropic/claude-model-128": True,
+                    "anthropic/claude-sonnet-9-20270101": True, "anthropic/claude-sonnet-9-20280101": False,
+                    "gemini/gemini-2.0-flash-001": True, "gemini/gemini-2.0-flash": True}
+    assert keys.page_read_of("anthropic/claude-model") is None          # no alias made up from -128
+    assert keys.page_read_of("anthropic/claude-sonnet-9") is False      # as its newest version
+    assert keys.page_read_of("anthropic/claude-haiku-4-5") is True
+    assert keys.page_read_of("anthropic/claude-old-3") is False
+    assert keys.page_read_of("anthropic/claude-not-in-the-catalogue") is None
+    assert keys.page_read_of("gemini/gemini-9-pro") is None            # only under another service: the service decides
+    assert keys.page_read_of("openrouter/google/gemini-x") is False    # read_page is not asked of openrouter
+
+    def model_line(model):
+        monkeypatch.setattr(settings, "value", lambda name: {"model": model, "api_key_env": "ANTHROPIC_API_KEY"}.get(name, ""))
+        return next(c["detail"] for c in checks.run_checks() if c["key"] == "ai_model")
+
+    assert model_line("anthropic/claude-haiku-4-5").endswith("(can read web pages itself)")   # as the list says
+    assert model_line("anthropic/claude-old-3") == "anthropic/claude-old-3"
+    assert model_line("anthropic/claude-not-in-the-catalogue").endswith("(can read web pages itself)")   # the service's
+
+
 def test_every_service_with_preferences_gets_a_suggestion_from_the_installed_catalogue(monkeypatch):
     """With the real catalogue and its retirement dates: each service in RECOMMENDED_MODELS gets a suggestion. Check the
     names when LiteLLM is raised (browser test 2026-11-26: the list still had a model being retired)."""

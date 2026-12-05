@@ -343,6 +343,62 @@ def retirement_date(model):
     return _iso_date(info.get("deprecation_date"))
 
 
+# The services whose models read a page themselves (client._PAGE_READERS: the read is only asked of them).
+_READING_SERVICES = ("gemini", "anthropic")
+
+
+def _reads_pages(provider, info):
+    """Can the model read a web page itself, by the catalogue: Gemini's URL context, or Claude's web fetch (a server tool:
+    LiteLLM's catalogue only says the model can use Anthropic's web tools)."""
+    if provider not in _READING_SERVICES:
+        return False
+    return bool(info.get("supports_url_context") or (provider == "anthropic" and info.get("supports_web_search")))
+
+
+# A dated or numbered version of a model, as each reading service names them: claude-haiku-4-5-20251001 of
+# claude-haiku-4-5, gemini-2.0-flash-001 of gemini-2.0-flash.
+_VERSION_SUFFIX = {"anthropic": re.compile(r"-(\d{8})$"), "gemini": re.compile(r"-(\d{3})$")}
+_readers_cache = {}
+
+
+def _catalogue_names(catalogue):
+    """For each model in the catalogue as provider/name: whether it reads pages. A short name (alias) of a dated version
+    is added too, and reads pages when the newest dated version does (2026-12-04: the catalogue marks
+    claude-haiku-4-5-20251001 but not claude-haiku-4-5, and an alias answers as its newest version). A model the
+    catalogue itself marks as reading stays so. Worked out once per catalogue (a model added to it changes
+    its size)."""
+    if _readers_cache.get("catalogue") is catalogue and _readers_cache.get("size") == len(catalogue):
+        return _readers_cache["names"]
+    names, newest = {}, {}
+    for name, info in catalogue.items():
+        provider = info.get("litellm_provider")
+        if not provider:
+            continue
+        model_name = name if name.startswith(provider + "/") else "%s/%s" % (provider, name)
+        reads = _reads_pages(provider, info)
+        names[model_name] = names.get(model_name, False) or reads
+        suffix = _VERSION_SUFFIX.get(provider)
+        found = suffix.search(model_name) if suffix else None
+        if found:
+            alias = model_name[:found.start()]
+            if alias not in newest or found.group(1) > newest[alias][0]:
+                newest[alias] = (found.group(1), reads)
+    for alias, (_version, reads) in newest.items():
+        names[alias] = names.get(alias, False) or reads
+    _readers_cache.update({"catalogue": catalogue, "size": len(catalogue), "names": names})
+    return names
+
+
+def page_read_of(model):
+    """True or False when LiteLLM's catalogue knows ``model`` (provider/name, under that provider) or a dated version
+    of it; None when it does not, or LiteLLM is missing. The same answer as the model list on the settings page."""
+    try:
+        import litellm
+    except ImportError:
+        return None
+    return _catalogue_names(litellm.model_cost).get(model or "")
+
+
 def _iso_date(value):
     """A catalogue date as YYYY-MM-DD, or "" (the catalogue's sample row says "date when … in the format YYYY-MM-DD")."""
     value = str(value or "").strip()
@@ -369,6 +425,7 @@ def model_suggestions():
         return []
     usable = {provider for provider, env in PROVIDER_KEYS.items() if env in allowed_key_envs() and effective_key(env)}
     today = datetime.date.today().isoformat()
+    readers = _catalogue_names(litellm.model_cost)
     found = {}
     for name, info in litellm.model_cost.items():
         provider = info.get("litellm_provider")
@@ -380,9 +437,6 @@ def model_suggestions():
         retires = _iso_date(info.get("deprecation_date"))
         if retires and retires <= today:
             continue
-        # Can it read a web page itself: Gemini's URL context, or Claude's web fetch (a server tool: LiteLLM's catalogue only
-        # says the model can use Anthropic's web tools).
         found[model_name] = {"model": model_name, "provider": provider, "retires": retires,
-                             "page_read": bool(info.get("supports_url_context")
-                                               or (provider == "anthropic" and info.get("supports_web_search")))}
+                             "page_read": bool(readers.get(model_name))}
     return sorted(found.values(), key=lambda row: row["model"])

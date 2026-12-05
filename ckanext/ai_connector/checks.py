@@ -77,7 +77,10 @@ def run_checks():
             return checks + [_check("ai_model", WARN, _("Default model"), _("No AI model is set, so nothing that needs the AI works."),
                                     _("Choose a model on the AI settings page."))] + _secret_checks() + purpose_checks()
         detail = model_name
-        if capabilities_of(model_name):
+        # The model list's answer where the catalogue knows the model (2026-12-04: the two said different things for an
+        # alias), else the service's.
+        reads = keys.page_read_of(model_name)
+        if reads if reads is not None else capabilities_of(model_name):
             detail += " (" + _("can read web pages itself") + ")"
         checks.append(_check("ai_model", OK, _("Default model"), detail))
         env = settings.value("api_key_env")

@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.3.6] - 2026-12-04
+
+### Fixed
+
+- The setup checks and the model list on the settings page agree on whether a model can read web pages itself. LiteLLM's
+  catalogue marks a dated model (`claude-haiku-4-5-20251001`) but not always its short name (`claude-haiku-4-5`); a
+  short name now counts as its newest dated version, and the checks go by the catalogue where it knows the model (under the
+  same service), else by the service. `capabilities` in `describe()` still goes by the service: it says which models
+  the connector asks to read a page, and that is unchanged.
+
 ## [0.3.5] - 2026-12-03
 
 ### Changed
