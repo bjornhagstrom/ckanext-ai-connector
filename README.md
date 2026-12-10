@@ -16,11 +16,12 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.6; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.7; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.10, 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
-- CKAN 2.11 or 2.12.
+- CKAN 2.10, 2.11 or 2.12. The CKAN project itself no longer supports 2.10 (no security fixes since 2.12 was released);
+  run its newest patch release.
 - Python 3.10 or later.
 - An account with an AI service that [LiteLLM](https://github.com/BerriAI/litellm) supports (for example Google Gemini,
   Anthropic Claude, OpenAI, Mistral, Azure OpenAI), or an OpenAI-compatible AI server of your own. Only Gemini and
@@ -170,7 +171,7 @@ In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `c
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.6" "litellm==1.102.1"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.7" "litellm==1.102.1"
 USER ckan
 ```
 

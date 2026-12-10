@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.3.7] - 2026-12-10
+
+### Added
+
+- **CKAN 2.10.** The test suite runs on the newest CKAN 2.10 too; the code needed no change.
+
 ## [0.3.6] - 2026-12-04
 
 ### Fixed

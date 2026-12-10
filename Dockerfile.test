@@ -1,4 +1,4 @@
-# The CKAN release line under test (2.11 or 2.12); see docker-compose.test.yml and .github/workflows/test.yml.
+# The CKAN release line under test (2.10, 2.11 or 2.12); see docker-compose.test.yml and .github/workflows/test.yml.
 ARG CKAN_VERSION=2.12
 FROM ckan/ckan-base:${CKAN_VERSION}
 
@@ -8,6 +8,10 @@ FROM ckan/ckan-base:${CKAN_VERSION}
 ARG EXTENSION_INSTALL_FLAG="-e"
 
 USER root
+
+# CKAN writes its JavaScript translations into its own tree when it starts. In the CKAN 2.10 image that folder is not the
+# test user's, so pytest stopped before the first test; later images do not need this.
+RUN if [ -d /srv/app/src/ckan/ckan/public/base/i18n ]; then chown -R ckan /srv/app/src/ckan/ckan/public/base/i18n; fi
 
 COPY . /srv/app/src_extensions/ckanext-ai-connector
 WORKDIR /srv/app/src_extensions/ckanext-ai-connector
