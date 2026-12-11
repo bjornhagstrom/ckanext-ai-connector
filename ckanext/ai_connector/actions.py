@@ -19,6 +19,9 @@ _TEST_MESSAGES = [{"role": "user", "content": 'What is the capital of France? An
 def settings_with(data_dict):
     """The connection in use, with submitted (unsaved) values on top, and a key in ``api_key`` (not yet saved) if one is
     given. Raises ValidationError for a key variable outside the allowlist or a key that cannot be one."""
+    for name in ("model", "api_key_env", "api_key"):   # the timeouts may be numbers
+        if data_dict.get(name) is not None and not isinstance(data_dict[name], str):   # e.g. a number or a list in JSON
+            raise toolkit.ValidationError({name: [_("Give a text.")]})
     with settings.reading():
         values = settings.current()   # saved values before the server's, as in use
         for name in settings.FIELDS:

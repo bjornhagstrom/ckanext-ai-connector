@@ -3,6 +3,37 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.3.8] - 2026-12-11
+
+Found in a review by Blagoja Bozinovski: issue #3, and parts of #2 and #6.
+
+### Changed
+
+- **No downloads from GitHub by LiteLLM (#3).** LiteLLM fetched its model catalogue from GitHub the first time it was
+  imported, which the setup checks do on the first page that asks whether the AI is ready, and a configuration of beta
+  headers at the first call to an Anthropic model. The extension now sets `LITELLM_OFFLINE_MODE=true` and
+  `LITELLM_LOCAL_MODEL_COST_MAP=True` (unless the operator has set them), so LiteLLM uses the copies it ships with:
+  nothing is sent when nobody asks, and a call goes only to the AI service, as the README says. Set both to `False` for
+  the live ones.
+- **LiteLLM 1.113.2 or later.** The catalogue of 1.102.1 lacks current models (`claude-haiku-5-5`) and gives one still in
+  use a date in the past (`claude-haiku-4-5`), so the page would recommend no Anthropic model. The model list and the
+  retirement dates are those of the installed LiteLLM.
+
+### Fixed
+
+- A consumer's name follows the same rule with and without purposes (#6): `.` and `-` are allowed, as for a client, so
+  `api.client("my-ext", purpose="x")` works.
+- A POST to the settings page with a missing or unknown `step` is refused with 400 instead of saving the connection
+  fields (#2).
+- `ai_connector_test` answers a `model`, `api_key_env` or `api_key` that is not a text with a validation error; an
+  `api_key` that was not a text gave a server error (#2).
+
+### Upgrading from 0.3.7
+
+Install LiteLLM 1.113.2 or later (`pip install "litellm==1.113.2"` with the extension). Raise an existing pin: with
+`litellm==1.102.1` pip quietly keeps or installs 0.3.7. The model list on the settings
+page now comes from that release; a newer LiteLLM gives a newer list.
+
 ## [0.3.7] - 2026-12-10
 
 ### Added

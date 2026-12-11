@@ -77,6 +77,10 @@ def _context():
     return {"user": user.name if user.is_authenticated else ""}
 
 
+# The forms' steps (templates/ai_connector/settings.html; reset_confirmed is its confirmation of a reset).
+_STEPS = ("test", "save", "save_purposes", "reset", "reset_confirmed", "remove_key", "add_custom_key")
+
+
 @blueprint.route("/ckan-admin/ai", methods=["GET", "POST"], strict_slashes=False)
 def settings_page():
     context = _context()
@@ -93,6 +97,8 @@ def settings_page():
     if toolkit.request.method == "POST":
         submitted = {name: (toolkit.request.form.get(name) or "").strip() for name in settings.FIELDS}
         step = toolkit.request.form.get("step")
+        if step not in _STEPS:   # a missing or misspelt step is no Save (issue #2)
+            return toolkit.abort(400, _("Unknown form action."))
         if step == "save_purposes" and toolkit.request.form.get("purpose_test"):
             step = "test_purpose"   # the Test button of a row in the purposes' form
         if step == "save_purposes" and toolkit.request.form.get("purposes_test_all"):

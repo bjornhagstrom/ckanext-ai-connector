@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 15:19+0000\n"
+"POT-Creation-Date: 2026-12-11 18:51+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,53 +17,57 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: ckanext/ai_connector/actions.py:29 ckanext/ai_connector/keys.py:248
+#: ckanext/ai_connector/actions.py:24
+msgid "Give a text."
+msgstr ""
+
+#: ckanext/ai_connector/actions.py:32 ckanext/ai_connector/keys.py:248
 #: ckanext/ai_connector/settings.py:168
 msgid "Choose one of the allowed keys."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:42
+#: ckanext/ai_connector/actions.py:45
 msgid ""
 "The AI service did not accept the key. Check that the key is right and "
 "that it is for the service of the model."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:46
+#: ckanext/ai_connector/actions.py:49
 msgid ""
 "The AI service does not know the model, no longer offers it (old models "
 "are retired, sometimes first for new accounts), or the key does not give "
 "access to it. Check the name, or choose a newer model."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:49
+#: ckanext/ai_connector/actions.py:52
 msgid ""
 "The AI service did not answer within the time limit. Choose a faster "
 "model (for example one called \"lite\" or \"mini\"), or raise the time "
 "limit for an ordinary call."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:52
+#: ckanext/ai_connector/actions.py:55
 msgid ""
 "The AI service is overloaded or down for the moment; it is not the "
 "settings. Try again in a while."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:54
+#: ckanext/ai_connector/actions.py:57
 msgid ""
 "The AI service refused more calls for now (too many calls, or the "
 "account's quota is used up). Try again later, or check the account at the"
 " service."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:100
+#: ckanext/ai_connector/actions.py:103
 #, python-brace-format
 msgid ""
 "Give the choices as {\"consumer.purpose\": {\"model\": ..., "
 "\"api_key_env\": ...}}."
 msgstr ""
 
-#: ckanext/ai_connector/actions.py:115 ckanext/ai_connector/views.py:156
-#: ckanext/ai_connector/views.py:198
+#: ckanext/ai_connector/actions.py:118 ckanext/ai_connector/views.py:162
+#: ckanext/ai_connector/views.py:204
 msgid "Choose the API key for this model."
 msgstr ""
 
@@ -80,7 +84,7 @@ msgid ""
 "ai_connector to ckan.plugins."
 msgstr ""
 
-#: ckanext/ai_connector/api.py:93 ckanext/ai_connector/checks.py:134
+#: ckanext/ai_connector/api.py:93 ckanext/ai_connector/checks.py:137
 #: ckanext/ai_connector/client.py:160 ckanext/ai_connector/connection.py:177
 msgid "The AI model is missing from the configuration."
 msgstr ""
@@ -131,7 +135,7 @@ msgstr ""
 msgid "Software that the AI connection needs is not installed: {names}."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:77 ckanext/ai_connector/checks.py:82
+#: ckanext/ai_connector/checks.py:77 ckanext/ai_connector/checks.py:85
 #: ckanext/ai_connector/templates/ai_connector/settings.html:16
 msgid "Default model"
 msgstr ""
@@ -144,84 +148,84 @@ msgstr ""
 msgid "Choose a model on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:81
+#: ckanext/ai_connector/checks.py:84
 #: ckanext/ai_connector/templates/ai_connector/settings.html:199
 msgid "can read web pages itself"
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:90 ckanext/ai_connector/checks.py:93
-#: ckanext/ai_connector/checks.py:96 ckanext/ai_connector/checks.py:100
-#: ckanext/ai_connector/checks.py:102 ckanext/ai_connector/checks.py:106
+#: ckanext/ai_connector/checks.py:93 ckanext/ai_connector/checks.py:96
+#: ckanext/ai_connector/checks.py:99 ckanext/ai_connector/checks.py:103
+#: ckanext/ai_connector/checks.py:105 ckanext/ai_connector/checks.py:109
 #: ckanext/ai_connector/templates/ai_connector/settings.html:17
 msgid "API key"
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:90
+#: ckanext/ai_connector/checks.py:93
 msgid "No key is chosen."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:90
+#: ckanext/ai_connector/checks.py:93
 msgid "Choose a key on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:94
+#: ckanext/ai_connector/checks.py:97
 msgid "Choose a model and a key of the same service on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:96 ckanext/ai_connector/connection.py:160
+#: ckanext/ai_connector/checks.py:99 ckanext/ai_connector/connection.py:160
 msgid "A stored key cannot be read (the portal's secret has changed)."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:97
+#: ckanext/ai_connector/checks.py:100
 msgid "Enter the key again on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:99
+#: ckanext/ai_connector/checks.py:102
 msgid "entered on the settings page"
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:99
+#: ckanext/ai_connector/checks.py:102
 #: ckanext/ai_connector/templates/ai_connector/settings.html:25
 #: ckanext/ai_connector/templates/ai_connector/settings.html:121
 msgid "set on the server"
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:103
+#: ckanext/ai_connector/checks.py:106
 #, python-brace-format
 msgid ""
 "None needed: the AI server at {address} is set in the server's "
 "configuration. If it asks for a key, enter one on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:106
+#: ckanext/ai_connector/checks.py:109
 msgid "No API key is found for the chosen key name."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:107
+#: ckanext/ai_connector/checks.py:110
 msgid "Enter a key on the AI settings page, or set it on the server."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:120
+#: ckanext/ai_connector/checks.py:123
 #, python-brace-format
 msgid "Model for {purpose}"
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:123
+#: ckanext/ai_connector/checks.py:126
 msgid "Choose the model again on the AI settings page."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:127
+#: ckanext/ai_connector/checks.py:130
 #, python-brace-format
 msgid ""
 "A model is chosen for {consumer}'s purpose {purpose}, which no installed "
 "extension declares."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:129
+#: ckanext/ai_connector/checks.py:132
 msgid "Remove the choice on the AI settings page, or ignore it."
 msgstr ""
 
-#: ckanext/ai_connector/checks.py:138
+#: ckanext/ai_connector/checks.py:141
 msgid ""
 "Choose a model and a key of the same service for it on the AI settings "
 "page."
@@ -360,8 +364,8 @@ msgstr ""
 
 #: ckanext/ai_connector/purposes.py:42
 msgid ""
-"A consumer with purposes is named with lower-case letters, digits and _ "
-"(2-64 characters)."
+"A consumer is named with lower-case letters, digits, _, . and - (2-64 "
+"characters)."
 msgstr ""
 
 #: ckanext/ai_connector/purposes.py:44
@@ -392,49 +396,53 @@ msgstr ""
 msgid "Give a number of seconds between 1 and 600."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:86
+#: ckanext/ai_connector/views.py:90
 msgid "Not authorized."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:108
+#: ckanext/ai_connector/views.py:101
+msgid "Unknown form action."
+msgstr ""
+
+#: ckanext/ai_connector/views.py:114
 msgid "The key and its name are removed."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:112
+#: ckanext/ai_connector/views.py:118
 msgid "The key entered here is removed."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:116
+#: ckanext/ai_connector/views.py:122
 msgid "Tick the box to confirm."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:125
+#: ckanext/ai_connector/views.py:131
 msgid ""
 "A name of your own is only for “Other service…”. Choose that, or empty "
 "the name."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:133
+#: ckanext/ai_connector/views.py:139
 msgid "The key is stored and is used at once, in place of the earlier one."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:135
+#: ckanext/ai_connector/views.py:141
 msgid ""
 "The key is stored, but not in use yet. Next: choose it under “API key”, "
 "write the model, test the connection and Save."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:137
+#: ckanext/ai_connector/views.py:143
 msgid ""
 "The key is stored, but not in use yet. Next: choose a model of its "
 "service below, test the connection and Save."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:236
+#: ckanext/ai_connector/views.py:242
 msgid "The AI settings from the server's configuration apply again."
 msgstr ""
 
-#: ckanext/ai_connector/views.py:267
+#: ckanext/ai_connector/views.py:273
 msgid "The AI settings are saved and apply now."
 msgstr ""
 

@@ -16,7 +16,7 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.7; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.10, 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.3.8; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.10, 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
@@ -132,9 +132,10 @@ pip install ckanext-ai-connector
 ```
 
 This installs LiteLLM, `cryptography` and `jsonschema` too. **Pin LiteLLM** to the release you have tested, for example
-`pip install ckanext-ai-connector "litellm==1.102.1"`: the package allows any later 1.x, and an image built without a
-pin picks up a newer LiteLLM unseen. LiteLLM is required from 1.102.1, the first release tested here that installs on
-Python 3.14 (CKAN 2.12's images); releases 1.83.8 to 1.93.0.dev3 declare `Requires-Python <3.14`.
+`pip install ckanext-ai-connector "litellm==1.113.2"`: the package allows any later 1.x, and an image built without a
+pin picks up a newer LiteLLM unseen. LiteLLM is required from 1.113.2: the extension uses the model catalogue that comes
+with the installed LiteLLM (see [What is sent where](#what-is-sent-where)), and older releases' catalogues lack current
+models. A newer LiteLLM also gives a newer model list.
 
 LiteLLM brings some sixty packages of its own, and may move a version CKAN pins (on CKAN 2.11.6 with LiteLLM 1.111.1,
 `click` 8.1.7 became 8.5.1; CKAN worked, and `pip check` found nothing). Install into a test environment first and run `pip check`.
@@ -171,7 +172,7 @@ In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `c
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.7" "litellm==1.102.1"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.8" "litellm==1.113.2"
 USER ckan
 ```
 
@@ -218,6 +219,14 @@ A call sends what the asking extension puts in its messages, with the key, to th
 `api_base`). ckanext-ai-connector adds nothing to the messages. When an extension asks the model to read a web page
 (`read_page`), the AI service fetches that page itself, from its own servers. Nothing is sent when nobody asks: the setup
 checks and the settings page call no service, except *Test the connection*, which asks one short question.
+
+LiteLLM fetches some things from GitHub on its own: its model catalogue when it is imported, and a configuration of
+beta headers at the first call to an Anthropic model. The extension sets `LITELLM_OFFLINE_MODE=true` and
+`LITELLM_LOCAL_MODEL_COST_MAP=True` before LiteLLM is imported, so LiteLLM uses the copies it ships with. The model list
+on the page, which model belongs to which service, and the retirement dates of models are then those of the installed
+LiteLLM release; a newer LiteLLM gives newer ones. To use the live ones, set both variables to `False` in the server's
+environment. They are set when the extension is imported: another extension that imports LiteLLM before it has
+already fetched the catalogue.
 
 ## For extension developers
 

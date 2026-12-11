@@ -414,7 +414,7 @@ def key_services():
 
 
 def model_suggestions():
-    """Text models from LiteLLM's own catalogue (it ships with the library, no network call), for the providers whose key is
+    """Text models from LiteLLM's own catalogue (the installed release's, no network call: see __init__.py), for the providers whose key is
     set. The field stays free text: the catalogue lags behind new models until LiteLLM is updated.
 
     The catalogue gives the date a model is retired (``deprecation_date``): a model past it is left out, and one with a

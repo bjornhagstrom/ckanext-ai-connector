@@ -100,6 +100,11 @@ def test_an_empty_model_forgets_the_choice_and_names_are_checked():
             purposes.row_key(consumer, purpose)
     with pytest.raises(api.AIConfigurationError):
         api.client("my_extension", purpose="Not.A.Name")
+    # Issue #6: one rule for a consumer's name, as a client's and with purposes ("my-ext" worked only without).
+    purposes.save("my-ext.sub", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
+    assert purposes.choice("my-ext.sub", "translate")
+    assert ("my-ext.sub", "translate") in {(row["consumer"], row["purpose"]) for row in purposes.saved()}
+    api.declare_purposes("my-ext.sub", {"translate": "Translate"})
 
 
 def test_a_choice_for_a_purpose_nobody_declares_is_a_warning():

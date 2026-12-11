@@ -419,11 +419,10 @@ msgstr ""
 
 #: ckanext/ai_connector/purposes.py:42
 msgid ""
-"A consumer with purposes is named with lower-case letters, digits and _ "
-"(2-64 characters)."
+"A consumer is named with lower-case letters, digits, _, . and - (2-64 "
+"characters)."
 msgstr ""
-"Ett tillägg med syften namnges med små bokstäver, siffror och _ (2–64 "
-"tecken)."
+"Ett tillägg namnges med små bokstäver, siffror, _, . och - (2–64 tecken)."
 
 #: ckanext/ai_connector/purposes.py:44
 msgid ""
@@ -1023,3 +1022,11 @@ msgstr "Gäller: {fields}"
 #~ msgid "Add the key"
 #~ msgstr "Lägg till nyckeln"
 
+
+#: ckanext/ai_connector/actions.py
+msgid "Give a text."
+msgstr "Ange en text."
+
+#: ckanext/ai_connector/views.py
+msgid "Unknown form action."
+msgstr "Okänd åtgärd i formuläret."

@@ -19,7 +19,7 @@ def long_description():
 
 setup(
     name="ckanext-ai-connector",
-    version="0.3.7",
+    version="0.3.8",
     description="One AI connection (model, key, time limits) that CKAN extensions share, set up by a sysadmin",
     long_description=long_description(),
     long_description_content_type="text/markdown",
@@ -37,10 +37,10 @@ setup(
     # pkg_resources.declare_namespace (setuptools before 81) does not see the package unless another extension declares it.
     namespace_packages=["ckanext"],
     include_package_data=True,
-    # litellm talks to the AI services; 1.102.1 is the first release tested here that installs on CKAN 2.12's Python 3.14
-    # (releases 1.83.8 - 1.93.0.dev3 declare Requires-Python <3.14). cryptography encrypts keys entered on the settings page.
+    # litellm talks to the AI services. From 1.113.2: the extension uses the model catalogue that ships with it (no
+    # download, issue #3), and older catalogues lack current models; it also installs on CKAN 2.12's Python 3.14. cryptography encrypts keys entered on the settings page.
     # jsonschema checks a structured answer against the requested shape.
-    install_requires=["litellm>=1.102.1,<2", "cryptography>=42,<51", "jsonschema>=4,<5"],
+    install_requires=["litellm>=1.113.2,<2", "cryptography>=42,<51", "jsonschema>=4,<5"],
     # Kept so that `pip install ckanext-ai-connector[ai]` (older instructions) still works; it adds nothing.
     extras_require={"ai": []},
     license="MIT",

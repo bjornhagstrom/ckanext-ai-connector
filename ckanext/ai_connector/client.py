@@ -34,7 +34,7 @@ PAGE_READ = "page_read"
 _PAGE_READERS = ("gemini", "anthropic")
 # The most page text Claude's fetch puts in the call (about 2 500 tokens for a normal page).
 _ANTHROPIC_FETCH_MAX_TOKENS = 10000
-_CONSUMER = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
+_CONSUMER = re.compile(r"^[a-z][a-z0-9_.-]{1,63}\Z")
 MAX_SECONDS = 600
 
 

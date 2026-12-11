@@ -25,8 +25,8 @@ from ckanext.ai_connector import settings
 from ckanext.ai_connector.localization import _
 
 ROW_PREFIX = settings.PREFIX + "purpose."
-_PURPOSE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
-_CONSUMER = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+_PURPOSE = re.compile(r"^[a-z][a-z0-9_]{0,39}\Z")
+_CONSUMER = re.compile(r"^[a-z][a-z0-9_.-]{1,63}\Z")   # as client.py's: a row key is split at its last dot
 
 Label = Union[str, Callable[[], str]]
 _declared: dict[str, dict[str, Label]] = {}
@@ -39,7 +39,7 @@ class PurposeError(ValueError):
 
 def check_names(consumer: str, purpose: str) -> None:
     if not isinstance(consumer, str) or not _CONSUMER.match(consumer):
-        raise PurposeError(_("A consumer with purposes is named with lower-case letters, digits and _ (2-64 characters)."))
+        raise PurposeError(_("A consumer is named with lower-case letters, digits, _, . and - (2-64 characters)."))
     if not isinstance(purpose, str) or not _PURPOSE.match(purpose):
         raise PurposeError(_("A purpose is named with lower-case letters, digits and _ (1-40 characters)."))
 

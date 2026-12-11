@@ -879,3 +879,47 @@ def test_the_checks_also_show_what_is_in_order_without_a_model(monkeypatch):
     assert found["ai_plugin"]["status"] == checks.OK
     assert found["ai_library"]["status"] == checks.OK and "litellm " in found["ai_library"]["detail"]
     assert found["ai_model"]["status"] == checks.WARN
+
+
+def test_a_post_without_a_known_step_saves_nothing(people, app, monkeypatch):
+    # Issue #2: the last branch was an else, so a missing or misspelt step saved the connection fields.
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    headers = {"Authorization": factories.APIToken(user=people["sysadmin"]["name"])["token"]}
+    form = {"model": "gemini/a-model-nobody-chose", "api_key_env": "GEMINI_API_KEY", "timeout_seconds": "30",
+            "page_read_timeout_seconds": "180"}
+    for step in ({}, {"step": "sav"}):
+        app.post("/ckan-admin/ai", headers=headers, data={**form, **step}, status=400)
+    settings.forget_rows()
+    assert settings.value("model") != "gemini/a-model-nobody-chose"
+
+
+@pytest.mark.parametrize("name", ["model", "api_key_env", "api_key"])
+def test_a_value_that_is_not_a_text_is_a_validation_error(people, name):
+    # Issue #2: a number as api_key raised an unhandled error.
+    with pytest.raises(toolkit.ValidationError) as raised:
+        call("ai_connector_test", people["sysadmin"], **{name: 123})
+    assert name in raised.value.error_dict
+
+
+def test_litellm_uses_the_catalogue_it_ships_with_unless_the_operator_says_otherwise():
+    # Issue #3: LiteLLM downloads its model catalogue from GitHub when imported, unless this is set.
+    import os
+    import subprocess
+    import sys
+
+    # LiteLLM itself says where its catalogue came from: the test fails if a later release reads the switch differently.
+    code = ("import ckanext.ai_connector, os, litellm\n"
+            "from litellm.litellm_core_utils.get_model_cost_map import get_model_cost_map_source_info as info\n"
+            "from litellm.litellm_core_utils.offline_mode import is_offline_mode\n"
+            "print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'], info()['source'], info()['is_env_forced'], is_offline_mode())")
+    env = {k: v for k, v in os.environ.items() if k not in ("LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_OFFLINE_MODE")}
+    run = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    # is_offline_mode: what LiteLLM fetches on its own besides the catalogue (Anthropic's beta headers at a call).
+    assert run.stdout.split() == ["True", "local", "True", "True"], run.stderr[-2000:]
+    # The operator's False stands, and LiteLLM then tries to fetch: here from a closed local port, not from GitHub.
+    env.update(LITELLM_LOCAL_MODEL_COST_MAP="False", LITELLM_OFFLINE_MODE="False",
+               LITELLM_MODEL_COST_MAP_URL="http://127.0.0.1:9/catalogue.json")
+    code += "; print(info()['url'])"
+    run = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
+    assert run.stdout.split() == ["False", "local", "False", "False", "http://127.0.0.1:9/catalogue.json"], \
+        run.stderr[-2000:]
