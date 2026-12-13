@@ -1,0 +1,20 @@
+name: CKAN imports
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ckan-imports:
+    # Only the public parts of CKAN (ckan.plugins and ckan.plugins.toolkit), or others listed with a reason in
+    # ckan-imports-allowed.txt. No CKAN needed: the check reads the source.
+    name: Public parts of CKAN
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the imports from CKAN
+        run: python3 bin/check-ckan-imports

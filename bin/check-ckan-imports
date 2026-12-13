@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Stops imports of CKAN's internals in a CKAN extension.
+
+An extension should use what CKAN promises to keep: ``ckan.plugins`` and ``ckan.plugins.toolkit``. Anything else
+(``ckan.lib``, ``ckan.model``, ``ckan.authz``, ``ckan.logic``...) may change without notice in a new CKAN release. Each
+such import must be listed, with a reason, in the extension's ``ckan-imports-allowed.txt``; a new one fails this check,
+and so does a listed one that is no longer imported.
+
+Every imported name is its own entry: ``from ckan.lib import jobs`` is ``ckan.lib.jobs`` and
+``from ckan.lib.jobs import Worker`` is ``ckan.lib.jobs.Worker``. A listed entry also allows what is below it, so
+``ckan.model`` allows ``ckan.model.Package``. A line with ``*`` as its path allows the entry in every file. Tests
+(``tests/``) and migrations (``migration/``, tied to CKAN's database by nature) are not checked.
+
+The list, one entry a line:   <path from the extension's root> <module or name>  # accepted|debt: reason
+
+Run it from an extension's root (``python3 bin/check-ckan-imports``, as its CI does), or from a repository that holds
+several extensions under ``src/``: there it checks every extension that has a list, or the ones named, and that each
+extension's copy of this script in its ``bin/`` is the same as this one.
+"""
+import ast
+import pathlib
+import sys
+
+HERE = pathlib.Path(__file__).resolve()
+LIST_NAME = "ckan-imports-allowed.txt"
+PUBLIC = ("ckan.plugins",)  # ckan.plugins, ckan.plugins.toolkit, ckan.plugins.interfaces
+
+
+def _covers(entry, name):
+    return name == entry or name.startswith(entry + ".")
+
+
+def _internal(name):
+    return (name == "ckan" or name.startswith("ckan.")) and not any(_covers(p, name) for p in PUBLIC)
+
+
+def _imports(path):
+    """(line, name) for every module or name imported, also inside functions and by __import__ or import_module."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            for alias in node.names:
+                yield node.lineno, node.module + "." + alias.name
+        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+            func = node.func
+            called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+            if called in ("__import__", "import_module") and isinstance(node.args[0].value, str):
+                yield node.lineno, node.args[0].value
+
+
+def found(root):
+    """{(path, name): first line} for every internal CKAN import in the extension at root."""
+    result = {}
+    for path in sorted((root / "ckanext").rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        if "/tests/" in rel or "/migration/" in rel:
+            continue
+        for line, name in _imports(path):
+            if _internal(name):
+                result.setdefault((rel, name), line)
+    return result
+
+
+def _shown(path):
+    try:
+        return path.relative_to(pathlib.Path.cwd()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def allowed(root, errors):
+    """{(path, entry): reason} from the extension's list; a missing list allows nothing."""
+    result = {}
+    listing = root / LIST_NAME
+    if not listing.exists():
+        return result
+    for number, raw in enumerate(listing.read_text(encoding="utf-8").splitlines(), 1):
+        text = raw.strip()
+        if not text or text.startswith("#"):
+            continue
+        entry, _, reason = text.partition("#")
+        parts = entry.split()
+        kind, colon, why = reason.strip().partition(":")
+        if len(parts) != 2 or kind not in ("accepted", "debt") or not colon or not why.strip():
+            errors.append("%s:%d: expected '<path> <module or name>  # accepted|debt: reason': %s"
+                          % (_shown(listing), number, raw))
+            continue
+        if parts[0] != "*" and not (root / parts[0]).is_file():
+            errors.append("%s:%d: no such file in the extension: %s" % (_shown(listing), number, parts[0]))
+            continue
+        result[tuple(parts)] = reason.strip()
+    return result
+
+
+def check(root):
+    errors = []
+    imports = found(root)
+    listed = allowed(root, errors)
+    for (rel, name), line in sorted(imports.items()):
+        if not any(_covers(entry, name) for (where, entry) in listed if where in (rel, "*")):
+            errors.append("%s:%s imports %s, a part of CKAN that is not public. Use ckan.plugins.toolkit, or list it "
+                          "with a reason in %s." % (_shown(root / rel), line, name, LIST_NAME))
+    for where, entry in sorted(listed):
+        if not any(_covers(entry, name) for (rel, name) in imports if where in (rel, "*")):
+            errors.append("%s lists %s %s, which is no longer imported: remove the line."
+                          % (_shown(root / LIST_NAME), where, entry))
+    return len(imports), errors
+
+
+def _nothing():
+    print("No extension found to check.", file=sys.stderr)
+    return 2
+
+
+def main(args):
+    if (HERE.parent.parent / "ckanext").is_dir():  # a copy inside an extension, as in its own repository
+        roots, copies = [HERE.parent.parent], []
+    else:  # a repository with several extensions under src/
+        src = HERE.parent.parent / "src"
+        names = args or sorted(p.name for p in src.glob("ckanext-*") if (p / LIST_NAME).is_file())
+        unknown = [n for n in names if not (src / n / "ckanext").is_dir()]
+        if unknown:
+            print("No such extension: %s" % ", ".join(unknown), file=sys.stderr)
+            return 2
+        unlisted = [n for n in names if not (src / n / LIST_NAME).is_file()]
+        if unlisted:
+            print("CKAN imports not checked: %s has no %s." % (", ".join(unlisted), LIST_NAME))
+        roots = [src / n for n in names if n not in unlisted]
+        copies = [r / "bin" / HERE.name for r in roots
+                  if (r / "bin" / HERE.name).exists() or (r / ".github" / "workflows" / "ckan-imports.yml").exists()]
+        if not roots:
+            return 0 if args else _nothing()
+    errors = []
+    for copy in copies:
+        if not copy.is_file() or copy.read_bytes() != HERE.read_bytes():
+            errors.append("%s is not the same as bin/%s: copy it again." % (_shown(copy), HERE.name))
+    total = 0
+    for root in roots:
+        count, root_errors = check(root)
+        total += count
+        errors += root_errors
+    for error in errors:
+        print(error, file=sys.stderr)
+    if errors:
+        return 1
+    print("CKAN imports OK: %d listed internal imports in %d extension(s)." % (total, len(roots)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

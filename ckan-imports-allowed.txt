@@ -1,0 +1,8 @@
+# Parts of CKAN outside ckan.plugins and ckan.plugins.toolkit that this extension imports, each with a reason.
+# Checked by bin/check-ckan-imports. One line each: <path> <module or name>  # accepted|debt: reason
+# accepted: no public way on the CKAN versions this extension supports. debt: should change; the reason says to what.
+# Before adding a line, read ckan/plugins/toolkit.py in each supported CKAN version.
+
+* ckan.model  # accepted: the toolkit gives no model (only BaseModel): Session, Package, User and the tables of the extension
+ckanext/ai_connector/usage.py ckan.lib.redis.connect_to_redis  # accepted: CKAN's Redis connection is not in the toolkit
+ckanext/ai_connector/actions.py ckan.authz  # debt: authz.is_authorized; toolkit.check_access

@@ -74,8 +74,11 @@ def _from_plugins() -> tuple[dict[str, dict[str, Label]], dict[str, Label]]:
     except Exception:
         return found, names
     for plugin in plugins:
+        offer = getattr(plugin, "get_ai_purposes", None)   # a plugin without inherit=True may not have it
+        if offer is None:
+            continue
         try:
-            offered = plugin.get_ai_purposes() or []
+            offered = offer() or []
         except Exception as error:
             log.warning("%s: get_ai_purposes() failed: %s", getattr(plugin, "name", plugin), type(error).__name__)
             continue

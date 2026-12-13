@@ -283,8 +283,11 @@ class AIClient:
                 raise AIError(refused, error_type="UsageLimit")
         hooks = _hooks()
         for plugin in hooks:
+            before = getattr(plugin, "before_ai_call", None)   # a plugin without inherit=True may not have it
+            if before is None:
+                continue
             try:
-                plugin.before_ai_call(info)
+                before(info)
             except AIError:
                 log.info("AI call refused by %s: consumer=%s purpose=%s kind=%s", getattr(plugin, "name", plugin),
                          self.consumer, self.purpose or "-", call.kind)
@@ -323,8 +326,11 @@ class AIClient:
                  info.kind, info.success, info.seconds, info.attempts, _tokens(info.usage, "prompt_tokens"),
                  _tokens(info.usage, "completion_tokens"), _tokens(info.usage, "total_tokens"))
         for plugin in hooks:
+            after = getattr(plugin, "after_ai_call", None)
+            if after is None:
+                continue
             try:
-                plugin.after_ai_call(info, error)
+                after(info, error)
             except Exception as failure:
                 log.warning("after_ai_call of %s failed: %s", getattr(plugin, "name", plugin), type(failure).__name__)
 

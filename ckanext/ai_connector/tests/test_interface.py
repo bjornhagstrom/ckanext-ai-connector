@@ -94,6 +94,36 @@ def test_before_ai_call_can_refuse_and_nothing_is_sent(loaded):
     assert client.calls == []
 
 
+def test_a_plugin_without_inherit_true_has_only_its_own_methods_and_calls_go_ahead(loaded, caplog):
+    """A plugin that writes ``implements(IAIConnector)`` without ``inherit=True`` has only the methods it defines: the
+    calls of the portal are not refused because it has no before_ai_call."""
+
+    class OnlyPurposes:
+        name = "only_purposes"
+
+        def get_ai_purposes(self):
+            return [{"consumer": "my_ext", "purposes": {"translate": "Translation"}}]
+
+    class NoMethods:
+        name = "no_methods"
+
+    told = []
+
+    class OnlyAfter:
+        name = "only_after"
+
+        def after_ai_call(self, call, error):
+            told.append(call.success)
+
+    loaded.extend([OnlyPurposes(), NoMethods(), OnlyAfter()])
+    assert purposes.declared() == {"my_ext": {"translate": "Translation"}}
+    client = _client(["Hej"])
+    with caplog.at_level(logging.WARNING):
+        assert client.text([{"role": "user", "content": "Hello"}]).text == "Hej"
+    assert "failed" not in caplog.text
+    assert told == [True]   # a plugin with only after_ai_call is told, though it has no before_ai_call
+
+
 def test_a_failing_before_hook_refuses_with_a_general_message(loaded):
     loaded.append(_Plugin("buggy", before=lambda call: 1 / 0))
     client = _client(["never sent"])

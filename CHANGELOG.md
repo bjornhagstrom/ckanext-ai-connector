@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+
+- A plugin that implements `IAIConnector` without `inherit=True` has only the methods it defines. Before, a plugin
+  without `before_ai_call` made every AI call on the portal fail; now a method a plugin does not have is skipped
+  (`get_ai_purposes`, `before_ai_call` and `after_ai_call`). `inherit=True` is still the way to implement it.
+
 ## [0.4.0] - 2026-12-13
 
 From Blagoja Bozinovski's review of 0.3.7: issues #2, #5 and #6, and the first step of #4. API version 4.
