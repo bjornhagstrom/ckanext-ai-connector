@@ -14,6 +14,16 @@ SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "requi
 PAGE = "https://example.org/data"
 
 
+@pytest.fixture(autouse=True)
+def _no_limits(monkeypatch):
+    """A real transport asks for the usage limits, which are read from CKAN's database; these tests have none (the
+    limits are tested in test_usage.py). Without this, a fresh test database made the read fail, and a test that
+    expects an AIError passed on that failure instead."""
+    from ckanext.ai_connector import usage
+
+    monkeypatch.setattr(usage, "limits", lambda: {})
+
+
 class _Message:
     def __init__(self, content, fields=None):
         self.content = content
@@ -107,7 +117,11 @@ def test_reading_a_page_needs_the_capability_a_public_address_named_in_the_messa
 
 def test_public_https():
     assert public_https("https://example.org/x") and public_https("https://93.184.216.34/")
-    for url in ("https://intranet/x", "ftp://example.org", "https://[::1]/", "https://192.168.1.2/"):
+    assert public_https("https://[2606:4700:4700::1111]/") and public_https("https://cafe.de/")
+    # The last ones from a review of 0.3.8 (S4): a trailing dot, numbers in other forms, multicast, whitespace.
+    for url in ("https://intranet/x", "ftp://example.org", "https://[::1]/", "https://192.168.1.2/",
+                "https://localhost./", "https://127.1/", "https://0x7f000001/", "https://0x7f.0.0.1/",
+                "https://224.0.0.1/", "https://example.org /x", "https://exa\tmple.org/", None):
         assert not public_https(url)
 
 
@@ -173,6 +187,8 @@ def test_a_model_that_refuses_a_temperature_is_asked_again_without_it():
     assert "temperature" in seen[0] and "temperature" not in seen[1]
 
 
+@pytest.mark.ckan_config("ckanext.ai_connector.api_key_envs", "LOCAL_AI_KEY NO_SUCH_KEY_HERE")
+@pytest.mark.usefixtures("clean_db")   # the allowed keys include those added on the page, read from the database
 def test_an_own_server_gets_its_address_and_needs_no_key():
     from ckanext.ai_connector.connection import ConnectionSettings
 
@@ -185,8 +201,21 @@ def test_an_own_server_gets_its_address_and_needs_no_key():
                                       completion_fn=lambda **kwargs: seen.append(kwargs) or _Response("ok")))
     made.text([{"role": "user", "content": "x"}])
     assert seen[0]["api_base"] == "https://ai.example.org/v1"
-    with pytest.raises(AIConfigurationError):
+    with pytest.raises(AIConfigurationError, match="missing or empty"):
         ConnectionSettings(model="acme/x", api_key_env="NO_SUCH_KEY_HERE").key()   # missing, not a mismatch
+    with pytest.raises(AIConfigurationError, match="not one of the allowed keys"):
+        ConnectionSettings(model="acme/x", api_key_env="POSTGRES_PASSWORD").key()
+
+
+def test_a_real_call_with_an_answer_in_the_wrong_shape_is_counted_as_failed(monkeypatch):
+    from ckanext.ai_connector import usage
+
+    counted = []
+    monkeypatch.setattr(usage, "record", counted.append)
+    made = AIClient("x_test", "gemini/x", litellm_transport(KEY, completion_fn=lambda **kwargs: _Response("not json")))
+    with pytest.raises(AIError):
+        made.structured([{"role": "user", "content": "x"}], SCHEMA)
+    assert [info.success for info in counted] == [False]
 
 
 def test_a_fake_client_from_a_callable_and_more_calls_than_answers():

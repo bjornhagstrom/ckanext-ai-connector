@@ -38,7 +38,7 @@ def _seen_key(current):
 
 
 def test_the_api_version_grows_and_old_consumers_are_unchanged():
-    assert api.API_VERSION == 3 and api.unavailable_reason(min_api=3) is None
+    assert api.API_VERSION == 4 and api.unavailable_reason(min_api=3) is None
     assert api.client("my_extension").model == "gemini/default-model"
     assert api.client("my_extension", purpose="translate").model == "gemini/default-model"   # nothing chosen: the default one
 
@@ -681,6 +681,20 @@ def test_choices_of_the_wrong_shape_are_a_validation_error():
         _test_all({"my_extension.translate": "gemini/x"})
 
 
+@pytest.mark.parametrize("choices", [
+    [],                                                           # not empty choices: the wrong type
+    {"my_extension.translate": {"model": False}},
+    {"my_extension.translate": {"model": 0}},
+    {"my_extension.translate": {"model": "", "api_key_env": []}},
+])
+def test_values_of_the_wrong_type_are_an_error_and_start_no_call(monkeypatch, choices):
+    # Review 2026-12-13: false, 0 and [] became an empty text, the default model, and a paid call.
+    sent = _sent(monkeypatch)
+    with pytest.raises(toolkit.ValidationError):
+        _test_all(choices)
+    assert sent == []
+
+
 def test_before_any_key_the_section_says_to_set_up_the_default_model_first(app, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.delenv("ANTHROPIC_API_KEY")
@@ -690,7 +704,55 @@ def test_before_any_key_the_section_says_to_set_up_the_default_model_first(app, 
 
 def test_a_stored_key_counts_as_in_use_when_a_purpose_uses_it():
     from ckanext.ai_connector import views
-    assert views._key_in_use("GEMINI_API_KEY")   # the connection's
-    assert not views._key_in_use("ANTHROPIC_API_KEY")
+    assert keys.in_use("GEMINI_API_KEY")   # the connection's
+    assert not keys.in_use("ANTHROPIC_API_KEY")
     purposes.save("my_extension", "translate", "anthropic/claude-haiku-4-5", "ANTHROPIC_API_KEY")
-    assert views._key_in_use("ANTHROPIC_API_KEY")   # a purpose's: a new key applies at once there too
+    assert keys.in_use("ANTHROPIC_API_KEY")   # a purpose's: a new key applies at once there too
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_a_purpose_is_chosen_through_its_action_with_the_same_checks_as_the_page():
+    """Issue #2: the purposes can be set from a script; the one check (purposes.check_choice) applies."""
+    from ckan.tests import factories, helpers
+
+    sysadmin = factories.Sysadmin()
+
+    def update(**data):
+        return helpers.call_action("ai_connector_purpose_update", context={"user": sysadmin["name"], "ignore_auth": False},
+                                   **data)
+
+    purposes.declare("my_ext", {"translate": "Translation"})
+    found = update(consumer="my_ext", purpose="translate", model="anthropic/claude-haiku-4-5")
+    assert found["api_key_env"] == "ANTHROPIC_API_KEY"   # without a key: the model's service's
+    with pytest.raises(toolkit.ValidationError) as error:
+        update(consumer="my_ext", purpose="translate", model="anthropic/claude-haiku-4-5", api_key_env="GEMINI_API_KEY")
+    assert "model" in error.value.error_dict   # never a key of another service
+    with pytest.raises(toolkit.ValidationError) as error:
+        update(consumer="My Ext", purpose="translate", model="gemini/x")
+    assert "purpose" in error.value.error_dict
+    assert update(consumer="my_ext", purpose="translate", model="") == {
+        "consumer": "my_ext", "purpose": "translate", "model": "", "api_key_env": ""}
+    assert purposes.choice("my_ext", "translate") is None
+
+
+def test_a_typed_model_of_blanks_is_the_default_model_and_a_non_text_is_refused(monkeypatch):
+    """From a review of 0.3.8 (K7): the source was decided before the blanks were taken away, and a number became text."""
+    sent = _sent(monkeypatch)
+    found = _test_all({"my_extension.translate": {"model": "   ", "api_key_env": ""}})
+    assert found["translate"]["source"] == "main" and "gemini/default-model" in sent
+    with pytest.raises(toolkit.ValidationError):
+        _test_all({"my_extension.translate": {"model": 42, "api_key_env": ""}})
+
+
+def test_a_test_never_waits_the_full_time_limit_of_a_call(monkeypatch):
+    """From a review of 0.3.8 (C5): the tests run inside the request, one after another."""
+    from ckanext.ai_connector import client as client_module
+
+    limits = []
+    monkeypatch.setattr(client_module.AIClient, "structured", lambda self, *a, **k: limits.append(self.timeout_seconds)
+                        or type("R", (), {"data": {"answer": "Paris"}})())
+    monkeypatch.setitem(toolkit.config, "ckanext.ai_connector.timeout_seconds", "300")
+    settings.forget_rows()
+    _test_all({})
+    assert limits and max(limits) <= 30

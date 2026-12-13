@@ -26,12 +26,15 @@ costs money), and treats the answer as untrusted text.
 
 from __future__ import annotations
 
-from ckanext.ai_connector.client import PAGE_READ, AIClient, AIConfigurationError, AIError, AIResponseError, AIResult
+from ckanext.ai_connector.client import (PAGE_READ, AIClient, AIConfigurationError, AIError, AIResponseError, AIResult,
+                                         CallInfo)
 
-API_VERSION = 3
+# 4: the plugin interface ckanext.ai_connector.interfaces.IAIConnector (purposes, before and after every call), CallInfo,
+# and AIClient.purpose.
+API_VERSION = 4
 
 __all__ = ["API_VERSION", "PAGE_READ", "AIClient", "AIConfigurationError", "AIError", "AIResponseError", "AIResult",
-           "client", "declare_purposes", "describe", "is_ready", "unavailable_reason"]
+           "CallInfo", "client", "declare_purposes", "describe", "is_ready", "unavailable_reason"]
 
 
 def _plugin_loaded() -> bool:
@@ -143,7 +146,7 @@ def declare_purposes(consumer: str, purposes: dict, *, name=None) -> None:
 def client(consumer: str, *, purpose: str | None = None, timeout_seconds: float | None = None,
            max_attempts: int | None = None) -> AIClient:
     """A client for the connection in use. ``consumer`` is a short name for the calling extension (lower case, such as
-    ``"my_extension"``): it is in every log line, and limits shared between consumers will be counted by it. ``purpose``
+    ``"my_extension"``): it is in every log line and in what ``IAIConnector`` plugins are told (API 4). ``purpose``
     (API 2) is one of the consumer's declared purposes: the model and key chosen for it, else the default connection.
     ``timeout_seconds`` replaces the time limit for ordinary calls (at most 600 s); ``max_attempts`` (default 2) is how
     often a call is tried after a transient failure. Raises AIConfigurationError when the connection cannot be used."""
@@ -153,4 +156,4 @@ def client(consumer: str, *, purpose: str | None = None, timeout_seconds: float 
     if not _plugin_loaded():
         raise AIConfigurationError(_("The AI connection (the ai_connector plugin) is not switched on. Add ai_connector to ckan.plugins."))
     return ConnectionSettings.for_purpose(consumer, purpose).client(consumer, timeout_seconds=timeout_seconds,
-                                                                    max_attempts=max_attempts)
+                                                                    max_attempts=max_attempts, purpose=purpose)

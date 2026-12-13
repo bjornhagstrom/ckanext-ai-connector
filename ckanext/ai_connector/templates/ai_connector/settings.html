@@ -104,7 +104,7 @@
   {% endif %}
 
   {% set keys_section %}
-  {% set entered = keys | selectattr('source', 'equalto', 'page') | list + keys | selectattr('unreadable') | list %}
+  {% set entered = keys | selectattr('source', 'equalto', 'page') | list %}
   {% set on_server = keys | selectattr('source', 'equalto', 'server') | list %}
   {% set key_errors = errors.custom_name or errors.custom_key or errors.custom_confirm or errors.remove_key %}
   {#- Everything about the API keys in one fold: the keys there are (entered here, and the server's), then adding or
@@ -123,6 +123,7 @@
         {% for k in entered | unique(attribute='name') %}
           <li class="mb-2">
             {{ k.name }}{% if k.tail %} (…{{ k.tail }}){% endif %}
+            {% if k.unreadable %}<small class="text-danger">– {{ _('a key entered here cannot be read, enter it again') }}</small>{% endif %}
             {% if k.custom %}<small class="text-muted">– {{ _('a key for another service; removing it removes the name too') }}</small>
             {% elif k.server_set %}<small class="text-muted">– {{ _('if removed, the server\'s key is used') }}{% if k.server_tail %} (…{{ k.server_tail }}){% endif %}</small>{% endif %}
             <button class="btn btn-sm btn-default btn-secondary ms-2" type="submit" form="ai-key-remove" name="key_name" value="{{ k.name }}">{{ _('Remove') }}</button>
@@ -383,6 +384,51 @@
         <small class="text-muted d-block mt-2">{{ _('Tests the models as they are in the fields, without saving: one short call for each model and key.') }}</small>
       </form>
       {% endif %}
+    </div>
+  </details>
+
+  {#- What the AI calls spent, per day (UTC), and the daily limits (issue #4). -#}
+  {% set limit_labels = {'calls_per_day': _('Calls per day, the whole portal'), 'tokens_per_day': _('Tokens per day, the whole portal'),
+                         'consumer_calls_per_day': _('Calls per day, each extension'), 'consumer_tokens_per_day': _('Tokens per day, each extension')} %}
+  <details class="mb-3 border rounded p-3" id="usage" {% if limit_errors or usage.limits %}open{% endif %}>
+    <summary class="h5 mb-0" style="cursor: pointer">{{ _('Usage and limits') }}</summary>
+    <div class="mt-3">
+      {% if usage.days is none %}
+        <p class="text-muted">{{ _('The counts cannot be read now (Redis cannot be reached). Calls go ahead, uncounted.') }}</p>
+      {% else %}
+        {% set today = usage.days[0] %}
+        <p class="text-muted">{{ _('Calls through the AI connection, counted per day (UTC). The token counts are what the services reported.') }}</p>
+        {% if today.rows %}
+        <table class="table table-sm">
+          <thead><tr><th>{{ _('Extension') }}</th><th>{{ _('Purpose') }}</th><th>{{ _('Calls today') }}</th><th>{{ _('Failed') }}</th><th>{{ _('Tokens') }}</th></tr></thead>
+          <tbody>
+          {% for row in today.rows %}
+            <tr><td>{{ row.consumer }}</td><td>{{ row.purpose if row.purpose != '-' else '' }}</td><td>{{ row.calls }}</td><td>{{ row.failed }}</td><td>{{ row.total_tokens }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+          <p><em>{{ _('No calls today.') }}</em></p>
+        {% endif %}
+        <p class="mb-1">{{ _('The last seven days:') }}</p>
+        <ul class="list-unstyled small">
+          {% for d in usage.days %}<li>{{ d.date }}: {{ _('{calls} calls, {tokens} tokens').format(calls=d.totals.calls, tokens=d.totals.total_tokens) }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      <form method="post" action="{{ h.url_for('ai_connector.settings_page') }}#usage" class="mt-3">
+        {{ h.csrf_input() }}
+        <p class="text-muted">{{ _('A call is refused before anything is sent once a limit is reached; the counts start again at midnight (UTC). Leave a field empty for no limit. The limit at the AI service is the one nothing in the portal can get around.') }}</p>
+        {% for name in usage.names %}
+          {% set field = 'limit.' ~ name %}
+          <div class="mb-2">
+            <label class="form-label" for="{{ field }}">{{ limit_labels[name] }}</label>
+            <input class="form-control" id="{{ field }}" name="{{ field }}" type="number" min="1" step="1"
+                   value="{{ form[field] if field in form else usage.limits.get(name, '') }}">
+            {% for e in errors[field] or [] %}<span class="error-block">{{ e }}</span>{% endfor %}
+          </div>
+        {% endfor %}
+        <button class="btn btn-primary" type="submit" name="step" value="save_limits">{{ _('Save the limits') }}</button>
+      </form>
     </div>
   </details>
 

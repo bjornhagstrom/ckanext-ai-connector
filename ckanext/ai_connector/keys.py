@@ -149,6 +149,15 @@ def remove_custom_key(name, user=""):
     log.info("AI key removed on the admin page: %s (by %s)", name, user or "?")
 
 
+def in_use(name):
+    """Whether a key of this name is read at the next call: by the saved connection or by a saved purpose."""
+    from ckanext.ai_connector import purposes
+
+    if settings.value("model") and settings.value("api_key_env") == name:
+        return True
+    return any(row.get("model") and row.get("api_key_env") == name for row in purposes.saved())
+
+
 def _fernet():
     """The cipher for stored keys, from the portal's own secret. None when the portal has no secret or cryptography is not
     installed."""
@@ -284,7 +293,10 @@ def key_status():
         try:
             found = stored_key(name)
         except KeyUnreadable:
-            found, row["unreadable"] = None, True
+            # The key entered here goes before the server's even when it cannot be read: the call is refused, not made
+            # with the server's key (as in the connection), so it is not shown as set, nor as the server's.
+            found = None
+            row.update(set=False, tail="", source="page", unreadable=True)
         if found:
             row.update(set=True, tail=_tail(found), source="page")
         rows.append(row)

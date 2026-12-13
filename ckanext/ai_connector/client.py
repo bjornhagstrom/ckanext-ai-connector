@@ -2,8 +2,10 @@
 
 What an extension asks the AI for (its prompts and the shape of the answer) stays in that extension. This module owns how the
 call is made: the key, the address of an own server, time limits, a second attempt after a transient failure, a model that
-refuses a temperature, and how a model reads a web page. Nothing here logs a key, a prompt or an answer: a failure is logged
-with the consumer's name, its type and status code only.
+refuses a temperature, and how a model reads a web page. Nothing here logs a key, a prompt or an answer: every call is
+logged with the consumer, the purpose, the model, the kind of call, the time and the token counts (issue #4), and a failure
+with its type and status code only. Plugins that implement ``IAIConnector`` are asked before every call (and may refuse it)
+and told after it (:class:`CallInfo`).
 
 The client builds a neutral request (:class:`Call`) and hands it to a transport. The transport for real calls is LiteLLM's
 ``completion``; :mod:`ckanext.ai_connector.testing` hands it to a fake one, so that a consumer's tests run the same client code
@@ -102,6 +104,7 @@ class Call:
     url: str | None = None          # the page the model reads (read_page)
     consumer: str = ""
     model: str = ""
+    purpose: str = ""
 
 
 @dataclass
@@ -116,6 +119,42 @@ class Reply:
     extra: dict = field(default_factory=dict)
 
 
+@dataclass
+class CallInfo:
+    """What the ``IAIConnector`` hooks are told about a call: never the prompt, the answer or the key. Before the call
+    only ``consumer``, ``purpose`` ("" for the default connection), ``model`` and ``kind`` are set; afterwards also
+    ``success``, ``seconds``, ``attempts``, ``usage`` (the service's token counts, or None), ``error_type`` and
+    ``status_code``."""
+
+    consumer: str
+    purpose: str
+    model: str
+    kind: str
+    success: bool | None = None
+    seconds: float | None = None
+    attempts: int = 0
+    usage: dict | None = None
+    error_type: str | None = None
+    status_code: int | None = None
+
+
+def _hooks():
+    """The loaded plugins that implement IAIConnector (none outside CKAN)."""
+    try:
+        from ckan.plugins import PluginImplementations
+
+        from ckanext.ai_connector.interfaces import IAIConnector
+
+        return list(PluginImplementations(IAIConnector))
+    except Exception:
+        return []
+
+
+def _tokens(usage: dict | None, name: str):
+    value = (usage or {}).get(name)
+    return value if isinstance(value, int) else "-"
+
+
 def service_of(model: str) -> str:
     """The service a LiteLLM model name belongs to: the part before the first slash ("gemini/x" -> "gemini")."""
     return model.split("/", 1)[0].lower() if "/" in model else ""
@@ -126,39 +165,46 @@ def capabilities_of(model: str) -> frozenset:
 
 
 def public_https(url: str) -> bool:
-    """True for a public https address: no credentials, no loopback, private or link-local address, no bare host name."""
+    """True for a public https address: no credentials, no loopback, private, link-local or multicast address, no bare
+    host name, and no address written as a number in another form (``127.1``, ``0x7f000001``)."""
+    if not isinstance(url, str) or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
+        return False
     try:
         parts = urlsplit(url)
     except ValueError:
         return False
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
         return False
-    host = parts.hostname
-    if host == "localhost" or host.endswith(".localhost") or "." not in host.strip("[]"):
-        return False
+    host = parts.hostname.strip("[]").rstrip(".")   # "localhost." is localhost
     try:
-        address = ipaddress.ip_address(host.strip("[]"))
+        address = ipaddress.ip_address(host)
     except ValueError:
-        return True
-    return address.is_global
+        address = None
+    if address is not None:
+        return address.is_global and not address.is_multicast
+    if host == "localhost" or host.endswith(".localhost") or "." not in host:
+        return False
+    # Every label a number (decimal, octal or hex): a resolver may read it as an IPv4 address, so it is not a name.
+    return not all(re.fullmatch(r"0x[0-9a-f]*|[0-9]+", label) for label in host.split("."))
 
 
 class AIClient:
     """A configured connection to one model, for one consumer. Create it with :func:`ckanext.ai_connector.api.client`.
 
-    Public: ``consumer``, ``model``, ``service`` (the part of the model before the slash), ``capabilities``,
+    Public: ``consumer``, ``purpose`` ("" for the default connection), ``model``, ``service`` (the part of the model before the slash), ``capabilities``,
     ``timeout_seconds`` and ``page_read_timeout_seconds``, and the methods :meth:`text`, :meth:`structured` and
     :meth:`read_page`. Nothing public holds the key.
     """
 
     def __init__(self, consumer: str, model: str, transport: Callable[[Call], Reply], *, timeout_seconds: float = 30.0,
                  page_read_timeout_seconds: float = 180.0, max_attempts: int = 2, retry_delay_seconds: float = 1.0,
-                 sleep_fn: Callable[[float], None] = time.sleep) -> None:
+                 sleep_fn: Callable[[float], None] = time.sleep, purpose: str | None = None) -> None:
         if not isinstance(consumer, str) or not _CONSUMER.match(consumer):
             raise ValueError("consumer must be a short lower-case name, such as 'my_extension'")
         if not (model or "").strip():
             raise AIConfigurationError(_("The AI model is missing from the configuration."))
         self.consumer = consumer
+        self.purpose = purpose or ""
         self.model = model
         self.service = service_of(model)
         self.capabilities = capabilities_of(model)
@@ -177,19 +223,19 @@ class AIClient:
     def text(self, messages: list[dict[str, str]], *, temperature: float | None = None, max_tokens: int | None = None,
              timeout: float | None = None) -> AIResult:
         """A plain answer in text."""
-        reply = self._send(Call("text", messages, temperature=temperature, max_tokens=max_tokens,
-                                timeout=self._timeout(timeout)))
-        return AIResult(text=reply.text, model=reply.model or self.model, usage=reply.usage)
+        return self._send(Call("text", messages, temperature=temperature, max_tokens=max_tokens,
+                               timeout=self._timeout(timeout)),
+                          lambda reply: AIResult(text=reply.text, model=reply.model or self.model, usage=reply.usage))
 
     def structured(self, messages: list[dict[str, str]], schema: dict[str, Any], *, name: str = "answer",
                    temperature: float | None = None, max_tokens: int | None = None,
                    timeout: float | None = None) -> AIResult:
         """An answer in the shape of ``schema`` (a JSON schema, sent to the service as a strict response format). ``data`` is
         the parsed answer, checked against the schema. Raises AIResponseError when it is not JSON or not in that shape."""
-        reply = self._send(Call("structured", messages, schema=schema, name=name, temperature=temperature,
-                                max_tokens=max_tokens, timeout=self._timeout(timeout)))
-        return AIResult(text=reply.text, data=_parsed(reply.text, schema), model=reply.model or self.model,
-                        usage=reply.usage)
+        return self._send(Call("structured", messages, schema=schema, name=name, temperature=temperature,
+                               max_tokens=max_tokens, timeout=self._timeout(timeout)),
+                          lambda reply: AIResult(text=reply.text, data=_parsed(reply.text, schema),
+                                                 model=reply.model or self.model, usage=reply.usage))
 
     def read_page(self, url: str, messages: list[dict[str, str]], *, schema: dict[str, Any] | None = None,
                   name: str = "answer", temperature: float | None = None, max_tokens: int | None = None) -> AIResult:
@@ -205,22 +251,86 @@ class AIClient:
             raise AIConfigurationError(_("Only a public https address can be read by the AI service."))
         if not any(url in str(message.get("content") or "") for message in messages):
             raise ValueError("read_page(): the messages must name the address to read")
-        reply = self._send(Call("read_page", messages, schema=schema, name=name, temperature=temperature,
-                                max_tokens=max_tokens, timeout=self.page_read_timeout_seconds, url=url))
-        if reply.page_read is False:
-            log.warning("%s: the AI service answered without reading the page", self.consumer)
-            raise AIError(_("The page could not be read."))
-        data = _parsed(reply.text, schema) if schema is not None else None
-        return AIResult(text=reply.text, data=data, model=reply.model or self.model, usage=reply.usage)
+        def finish(reply: Reply) -> AIResult:
+            if reply.page_read is False:
+                log.warning("%s: the AI service answered without reading the page", self.consumer)
+                raise AIError(_("The page could not be read."))
+            data = _parsed(reply.text, schema) if schema is not None else None
+            return AIResult(text=reply.text, data=data, model=reply.model or self.model, usage=reply.usage)
+
+        return self._send(Call("read_page", messages, schema=schema, name=name, temperature=temperature,
+                               max_tokens=max_tokens, timeout=self.page_read_timeout_seconds, url=url), finish)
 
     # --- the call itself ---------------------------------------------------------------------------------------------
 
     def _timeout(self, timeout: float | None) -> float:
         return _clamp(timeout) if timeout else self.timeout_seconds
 
-    def _send(self, call: Call) -> Reply:
-        call.consumer, call.model = self.consumer, self.model
+    def _send(self, call: Call, finish: Callable[[Reply], AIResult]) -> AIResult:
+        """Make ``call`` and turn the reply into the result with ``finish``, which checks the answer. The call is counted,
+        logged and reported to the plugins after that check: an answer in the wrong shape, or a page not read, is a failed
+        call, with the tokens it used (review 2026-12-13)."""
+        call.consumer, call.model, call.purpose = self.consumer, self.model, self.purpose
+        info = CallInfo(self.consumer, self.purpose, self.model, call.kind)
+        counted = not getattr(self._transport, "test_double", False)   # a consumer's tests are not the portal's spending
+        if counted:
+            from ckanext.ai_connector import usage
+
+            refused = usage.refusal(info)
+            if refused:
+                log.info("AI call refused by a daily limit: consumer=%s purpose=%s kind=%s", self.consumer,
+                         self.purpose or "-", call.kind)
+                raise AIError(refused, error_type="UsageLimit")
+        hooks = _hooks()
+        for plugin in hooks:
+            try:
+                plugin.before_ai_call(info)
+            except AIError:
+                log.info("AI call refused by %s: consumer=%s purpose=%s kind=%s", getattr(plugin, "name", plugin),
+                         self.consumer, self.purpose or "-", call.kind)
+                raise
+            except Exception as error:
+                log.warning("AI call refused: before_ai_call of %s failed: %s", getattr(plugin, "name", plugin),
+                            type(error).__name__)
+                raise AIError(_("An extension refused the AI call.")) from None
+        start = time.monotonic()
+        try:
+            reply = self._attempts(call, info)
+        except AIError as error:
+            info.success, info.error_type, info.status_code = False, error.error_type, error.status_code
+            self._after(info, hooks, start, error, counted)
+            raise
+        info.usage = reply.usage
+        try:
+            result = finish(reply)
+        except AIError as error:
+            info.success, info.error_type, info.status_code = False, error.error_type, error.status_code
+            self._after(info, hooks, start, error, counted)
+            raise
+        info.success = True
+        self._after(info, hooks, start, None, counted)
+        return result
+
+    def _after(self, info: CallInfo, hooks: list, start: float, error: AIError | None, counted: bool = True) -> None:
+        """The call counted, one line per call, and the plugins' after_ai_call. Never the prompt or the answer."""
+        info.seconds = round(time.monotonic() - start, 2)
+        if counted:
+            from ckanext.ai_connector import usage
+
+            usage.record(info)
+        log.info("AI call: consumer=%s purpose=%s model=%s kind=%s success=%s seconds=%.2f attempts=%d "
+                 "prompt_tokens=%s completion_tokens=%s total_tokens=%s", info.consumer, info.purpose or "-", info.model,
+                 info.kind, info.success, info.seconds, info.attempts, _tokens(info.usage, "prompt_tokens"),
+                 _tokens(info.usage, "completion_tokens"), _tokens(info.usage, "total_tokens"))
+        for plugin in hooks:
+            try:
+                plugin.after_ai_call(info, error)
+            except Exception as failure:
+                log.warning("after_ai_call of %s failed: %s", getattr(plugin, "name", plugin), type(failure).__name__)
+
+    def _attempts(self, call: Call, info: CallInfo) -> Reply:
         for attempt in range(1, self.max_attempts + 1):
+            info.attempts = attempt
             try:
                 return self._transport(call)
             except AIError:
@@ -252,6 +362,8 @@ def _clamp(seconds: float | None) -> float:
     try:
         number = float(seconds)
     except (TypeError, ValueError):
+        return 30.0
+    if number != number:   # nan: max() and min() would pass it on
         return 30.0
     return min(max(number, 1.0), float(MAX_SECONDS))
 

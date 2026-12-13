@@ -44,7 +44,8 @@ class FakeClient(AIClient):
 
 
 def fake_client(answers: Any = (), *, model: str = "gemini/fake-model", consumer: str = "test_consumer",
-                max_attempts: int = 2, timeout_seconds: float = 30.0, page_read_timeout_seconds: float = 180.0) -> FakeClient:
+                max_attempts: int = 2, timeout_seconds: float = 30.0, page_read_timeout_seconds: float = 180.0,
+                purpose: str | None = None) -> FakeClient:
     """A client answered by ``answers`` (a list used in order, or one callable for every call)."""
     queue = list(answers) if not callable(answers) else None
     calls: list[Call] = []
@@ -70,7 +71,7 @@ def fake_client(answers: Any = (), *, model: str = "gemini/fake-model", consumer
     transport.test_double = True   # an AssertionError raised here reaches the test unwrapped
     client = FakeClient(consumer, model, transport, timeout_seconds=timeout_seconds,
                         page_read_timeout_seconds=page_read_timeout_seconds, max_attempts=max_attempts,
-                        retry_delay_seconds=0, sleep_fn=lambda seconds: None)
+                        retry_delay_seconds=0, sleep_fn=lambda seconds: None, purpose=purpose)
     client.calls = calls
     return client
 
@@ -142,7 +143,7 @@ if pytest is not None:
 
         def client(consumer, *, purpose=None, timeout_seconds=None, max_attempts=None):
             made = fake_client(lambda call: _next(state, call), model=model_for(purpose), consumer=consumer,
-                               max_attempts=max_attempts or 2, timeout_seconds=timeout_seconds or 30.0)
+                               max_attempts=max_attempts or 2, timeout_seconds=timeout_seconds or 30.0, purpose=purpose)
             state.clients.append(made)
             state.purposes.append(purpose)
             return made

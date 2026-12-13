@@ -3,7 +3,7 @@ import os
 import ckan.plugins as plugins
 import ckan.plugins.toolkit as toolkit
 
-from ckanext.ai_connector import actions, cli, settings, views
+from ckanext.ai_connector import actions, cli, views
 
 
 @toolkit.blanket.config_declarations
@@ -22,9 +22,6 @@ class AIConnectorPlugin(plugins.SingletonPlugin):
         toolkit.add_template_directory(config, "templates")
         toolkit.add_resource("assets", "ai_connector")
 
-    def update_config_schema(self, schema):
-        return settings.update_config_schema(schema)
-
     # IBlueprint
     def get_blueprint(self):
         return views.blueprint
@@ -34,7 +31,7 @@ class AIConnectorPlugin(plugins.SingletonPlugin):
         return actions.get_actions()
 
     def get_auth_functions(self):
-        return {"ai_connector_settings": actions.ai_settings_auth}
+        return actions.get_auth_functions()
 
     # IClick
     def get_commands(self):

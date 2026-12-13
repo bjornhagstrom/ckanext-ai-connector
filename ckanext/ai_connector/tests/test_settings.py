@@ -11,7 +11,7 @@ from ckan.plugins import toolkit
 from ckan.tests import factories, helpers
 
 from ckanext.ai_connector import actions, api, client as client_module, keys, settings
-from ckanext.ai_connector.connection import ConnectionSettings
+from ckanext.ai_connector.connection import AIConfigurationError, ConnectionSettings
 
 P = settings.PREFIX
 SECRET = "test-key-value-that-must-never-show"
@@ -33,15 +33,6 @@ def call(name, user, **data):
     return helpers.call_action(name, context={"user": user["name"], "ignore_auth": False}, **data)
 
 
-def _fresh_config_cache():
-    """What CKAN does at startup: keep the configured values aside before any saved value is applied."""
-    from ckan.lib import app_globals
-
-    for name in settings.FIELDS:
-        app_globals._CONFIG_CACHE.pop(P + name, None)
-    app_globals.reset()
-
-
 def _answering(text):
     """A transport for ConnectionSettings.client() that answers with ``text`` and records the calls."""
     seen = []
@@ -58,24 +49,50 @@ def _answering(text):
 @pytest.mark.ckan_config(P + "model", "gemini/server-value")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_a_saved_model_applies_at_once_and_a_value_set_back_is_forgotten(people):
-    _fresh_config_cache()
-    context = {"user": people["sysadmin"]["name"]}
-    settings.save(context, {"model": "anthropic/claude-haiku-4-5", "timeout_seconds": "30"})
-    assert toolkit.config[P + "model"] == "anthropic/claude-haiku-4-5"
+    settings.save({"model": "anthropic/claude-haiku-4-5", "timeout_seconds": "30"})
+    # The page's value is the extension's own row: CKAN's configuration keeps the server's (issue #5).
+    assert toolkit.config[P + "model"] == "gemini/server-value"
     assert settings.value("model") == "anthropic/claude-haiku-4-5"
     assert {row["name"] for row in settings.overview() if row["saved"]} == {"model"}
-    settings.save(context, {"model": "gemini/server-value"})
+    settings.save({"model": "gemini/server-value"})
     assert settings.stored("model") is None and settings.value("model") == "gemini/server-value"
 
 
 @pytest.mark.ckan_config(P + "model", "gemini/server-value")
 def test_a_saved_value_goes_before_the_server_value_and_reset_forgets_it(people):
-    _fresh_config_cache()
-    call("config_option_update", people["sysadmin"], **{P + "model": "anthropic/saved"})
+    call("ai_connector_settings_update", people["sysadmin"], model="anthropic/saved")
     settings.forget_rows()
     assert settings.value("model") == "anthropic/saved" and settings.server_default("model") == "gemini/server-value"
     settings.reset(["model"])
     assert settings.value("model") == "gemini/server-value" and settings.stored("model") is None
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/gemini-2.5-flash")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_a_reset_that_would_pair_a_model_with_another_service_s_key_is_refused(people):
+    call("ai_connector_settings_update", people["sysadmin"], model="openai/gpt-4.1-mini", api_key_env="OPENAI_API_KEY")
+    for names in (["model"], ["api_key_env"]):
+        with pytest.raises(toolkit.ValidationError) as error:
+            call("ai_connector_reset", people["sysadmin"], names=names)
+        assert "names" in error.value.error_dict
+    settings.forget_rows()
+    assert settings.stored("model") == "openai/gpt-4.1-mini" and settings.stored("api_key_env") == "OPENAI_API_KEY"
+    call("ai_connector_reset", people["sysadmin"], names=["model", "api_key_env"])
+    settings.forget_rows()
+    assert settings.value("model") == "gemini/gemini-2.5-flash" and settings.stored("api_key_env") is None
+
+
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+@pytest.mark.ckan_config(P + "timeout_seconds", "30")
+def test_a_reset_that_leaves_model_and_key_alone_is_not_refused_for_them(people):
+    # The saved model is another service's than the server's key (the server's key was changed since): setting back
+    # only the time limit leaves that pair as it is, and is not refused for it (review 2026-12-13).
+    settings.write_row(settings.PREFIX + "model", "openai/gpt-4.1-mini")
+    settings.write_row(settings.PREFIX + "timeout_seconds", "45")
+    settings.forget_rows()
+    call("ai_connector_reset", people["sysadmin"], names=["timeout_seconds"])
+    settings.forget_rows()
+    assert settings.stored("timeout_seconds") is None and settings.stored("model") == "openai/gpt-4.1-mini"
 
 
 @pytest.mark.parametrize("name, value", [
@@ -86,9 +103,17 @@ def test_a_saved_value_goes_before_the_server_value_and_reset_forgets_it(people)
     ("page_read_timeout_seconds", "601"),
 ])
 def test_values_outside_the_rules_are_refused(people, name, value):
-    with pytest.raises(toolkit.ValidationError):
-        call("config_option_update", people["sysadmin"], **{P + name: value})
+    with pytest.raises(toolkit.ValidationError) as error:
+        call("ai_connector_settings_update", people["sysadmin"], **{name: value})
+    assert name in error.value.error_dict
     assert model.get_system_info(P + name) is None
+
+
+def test_config_option_update_no_longer_sets_the_connection(people):
+    """The options are the extension's own (issue #5): CKAN's runtime configuration does not take them."""
+    with pytest.raises(toolkit.ValidationError):
+        call("config_option_update", people["sysadmin"], **{P + "model": "anthropic/elsewhere"})
+    assert settings.stored("model") is None
 
 
 @pytest.mark.ckan_config(P + "api_base", "http://ai.server.example/v1")
@@ -107,11 +132,10 @@ def test_the_address_and_the_allowlist_never_come_from_the_database():
 
 @pytest.mark.ckan_config(P + "model", "gemini/server-value")
 def test_the_rows_are_read_once_per_request_and_again_after_a_save(people, app):
-    _fresh_config_cache()
     with app.flask_app.test_request_context():
         settings.forget_rows()
         assert settings.value("model") == "gemini/server-value"
-        settings.save({"user": people["sysadmin"]["name"]}, {"model": "anthropic/saved-now"})
+        settings.save({"model": "anthropic/saved-now"})
         assert settings.value("model") == "anthropic/saved-now"
         keys.store_key("GEMINI_API_KEY", PAGE_KEY)
         assert keys.stored_key("GEMINI_API_KEY") == PAGE_KEY
@@ -174,7 +198,10 @@ def test_a_token_that_cannot_be_read_says_so_and_is_not_used(monkeypatch):
         keys.stored_key("GEMINI_API_KEY")
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
     assert keys.effective_key("GEMINI_API_KEY") is None   # the server's key does not stand in for the chosen one
-    assert {row["name"]: row for row in keys.key_status()}["GEMINI_API_KEY"]["unreadable"]
+    row = {row["name"]: row for row in keys.key_status()}["GEMINI_API_KEY"]
+    # Not shown as usable, nor as the server's key: the call is refused (review of 0.3.8, K4).
+    assert row["unreadable"] and not row["set"] and row["source"] == "page" and not row["tail"]
+    assert row["server_set"]
 
 
 @pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash")
@@ -182,7 +209,6 @@ def test_a_token_that_cannot_be_read_says_so_and_is_not_used(monkeypatch):
 def test_an_unreadable_stored_key_turns_the_ai_off_also_for_the_client_when_the_server_has_the_variable(monkeypatch):
     """The sysadmin chose the page's key: the server's variable does not stand in for it. is_ready() and client() agree."""
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
-    _fresh_config_cache()
     assert api.is_ready()
     model.set_system_info(keys.KEY_PREFIX + "GEMINI_API_KEY", "v1:not-a-token")
     settings.forget_rows()
@@ -207,7 +233,7 @@ def test_a_key_for_another_service_is_never_read_from_the_environment(monkeypatc
 
 def test_an_added_key_can_be_removed_with_its_name_but_not_while_chosen(people):
     keys.add_custom_key("ACME_API_KEY", "acme-a-key-for-another-service-01")
-    call("config_option_update", people["sysadmin"], **{P + "api_key_env": "ACME_API_KEY"})
+    call("ai_connector_settings_update", people["sysadmin"], api_key_env="ACME_API_KEY")
     settings.forget_rows()
     with pytest.raises(toolkit.ValidationError):
         keys.remove_custom_key("ACME_API_KEY")
@@ -220,7 +246,6 @@ def test_an_added_key_can_be_removed_with_its_name_but_not_while_chosen(people):
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_a_key_for_a_known_service_is_added_without_changing_the_model(monkeypatch):
     """Seen on the server 2026-11-19: adding ANTHROPIC_API_KEY here said it existed already, while the model was Gemini."""
-    _fresh_config_cache()
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     keys.add_custom_key("anthropic_api_key", "sk-ant-a-key-entered-on-the-page-0042", user="boss")
     settings.forget_rows()
@@ -235,7 +260,6 @@ def test_a_key_for_a_known_service_is_added_without_changing_the_model(monkeypat
 @pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_the_page_adds_a_key_for_a_service_chosen_in_a_list_or_under_a_name_of_ones_own(people, app, monkeypatch):
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():   # the environment the test assumes, whatever the machine has
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
@@ -439,14 +463,72 @@ def test_without_the_plugin_nothing_is_ready_and_no_client_is_made(monkeypatch):
 
 # --- the page and the actions ------------------------------------------------
 
+def test_every_action_has_an_auth_function_of_its_own_that_follows_the_page(people, monkeypatch):
+    """Issue #2: one auth function per action, named after it. Each asks ai_connector_settings by default, so a plugin can
+    open the whole page by chaining that one, or one operation by chaining its own."""
+    from ckan import authz
+
+    authz.clear_auth_functions_cache()
+    assert set(actions.get_actions()) <= set(authz.auth_functions_list())
+    functions = authz._AuthFunctions._functions   # CKAN's registry, as a plugin's IAuthFunctions would fill it
+    monkeypatch.setitem(functions, "ai_connector_status", lambda context, data_dict: {"success": True})
+    assert call("ai_connector_status", people["editor"])["checks"]   # this one opened, the others not
+    with pytest.raises(toolkit.NotAuthorized):
+        call("ai_connector_reset", people["editor"])
+    monkeypatch.setitem(functions, "ai_connector_settings", lambda context, data_dict: {"success": True})
+    assert call("ai_connector_reset", people["editor"])["reset"] == list(settings.FIELDS)
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/server-value")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_the_settings_action_saves_checks_types_and_the_pair(people):
+    result = call("ai_connector_settings_update", people["sysadmin"], model="gemini/other-model", timeout_seconds=45)
+    saved = {row["name"]: row for row in result["settings"]}
+    assert saved["model"]["value"] == "gemini/other-model" and saved["model"]["saved"]
+    assert saved["timeout_seconds"]["value"] == "45"
+    for wrong in ({"model": ["a", "list"]}, {"api_key_env": 7}, {"timeout_seconds": True}):
+        with pytest.raises(toolkit.ValidationError) as error:
+            call("ai_connector_settings_update", people["sysadmin"], **wrong)
+        assert set(error.value.error_dict) == set(wrong)
+    with pytest.raises(toolkit.ValidationError) as error:   # an Anthropic model with the Gemini key
+        call("ai_connector_settings_update", people["sysadmin"], model="anthropic/claude-haiku-4-5")
+    assert "api_key_env" in error.value.error_dict
+    assert settings.value("model") == "gemini/other-model"
+    call("ai_connector_reset", people["sysadmin"], names=["model"])
+    assert settings.value("model") == "gemini/server-value" and settings.value("timeout_seconds") == "45"
+    with pytest.raises(toolkit.ValidationError):
+        call("ai_connector_reset", people["sysadmin"], names=["api_base"])   # server-only: nothing to reset
+
+
+def test_keys_are_created_and_deleted_through_actions_and_never_returned(people):
+    def call(action, user, **data):   # ``name`` is a field of these actions
+        return helpers.call_action(action, context={"user": user["name"], "ignore_auth": False}, **data)
+
+    created = call("ai_connector_key_create", people["sysadmin"], name="GEMINI_API_KEY", key=PAGE_KEY)
+    assert created == {"name": "GEMINI_API_KEY", "in_use": False}
+    assert keys.stored_key("GEMINI_API_KEY") == PAGE_KEY
+    created = call("ai_connector_key_create", people["sysadmin"], name="acme_api_key", key="acme-" + "x" * 30)
+    assert created["name"] == "ACME_API_KEY" and keys.is_custom_key("ACME_API_KEY")
+    with pytest.raises(toolkit.ValidationError) as error:
+        call("ai_connector_key_create", people["sysadmin"], name="ACME", key="acme-" + "x" * 30)
+    assert set(error.value.error_dict) == {"name"}
+    with pytest.raises(toolkit.ValidationError) as error:
+        call("ai_connector_key_create", people["sysadmin"], name="OTHER_API_KEY", key="")
+    assert set(error.value.error_dict) == {"key"}   # keys.py's own sentence, not "Missing value"
+    assert call("ai_connector_key_delete", people["sysadmin"], name="ACME_API_KEY") == {
+        "name": "ACME_API_KEY", "removed": "name_and_key"}
+    assert call("ai_connector_key_delete", people["sysadmin"], name="GEMINI_API_KEY")["removed"] == "key"
+    assert keys.stored_key("GEMINI_API_KEY") is None and not keys.is_custom_key("ACME_API_KEY")
+    with pytest.raises(toolkit.ValidationError):
+        call("ai_connector_key_delete", people["sysadmin"], name="POSTGRES_PASSWORD")
+
+
 @pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_only_sysadmins_reach_the_page_and_the_actions(people, app):
-    for action in ("ai_connector_test", "ai_connector_reset", "ai_connector_status"):
+    for action in actions.get_actions():
         with pytest.raises(toolkit.NotAuthorized):
             call(action, people["editor"])
-    with pytest.raises(toolkit.NotAuthorized):
-        call("config_option_update", people["editor"], **{P + "model": "x/y"})
     token = factories.APIToken(user=people["editor"]["name"])["token"]
     assert app.get("/ckan-admin/ai", headers={"Authorization": token}, status=403)
     assert app.get("/ckan-admin/ai", follow_redirects=False).status_code in (302, 403)
@@ -470,7 +552,6 @@ def test_the_page_says_whether_a_key_is_set_but_never_shows_it(people, app, monk
 @pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_the_page_saves_a_model_and_a_key_and_never_shows_the_key(people, app):
-    _fresh_config_cache()
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
     page = app.post("/ckan-admin/ai", data={"step": "add_custom_key", "custom_service": "GEMINI_API_KEY", "custom_name": "", "custom_key": PAGE_KEY,
                   "custom_confirm": "1"}, headers={"Authorization": token}, follow_redirects=True).body
@@ -487,7 +568,6 @@ def test_the_page_saves_a_model_and_a_key_and_never_shows_the_key(people, app):
 @pytest.mark.ckan_config(P + "model", "gemini/server-value")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_the_page_offers_the_server_s_values_only_for_what_the_server_has_and_resets_only_that(people, app, monkeypatch):
-    _fresh_config_cache()
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
     headers = {"Authorization": token}
@@ -515,7 +595,6 @@ def test_the_page_offers_the_server_s_values_only_for_what_the_server_has_and_re
 
 def test_with_a_key_but_no_variable_or_model_chosen_the_page_uses_the_key_and_suggests_its_model(people, app, monkeypatch):
     """After "Use the server's values" on a server without values: the key entered here stays, nothing else is chosen."""
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():
         monkeypatch.delenv(env, raising=False)
     keys.store_key("GEMINI_API_KEY", PAGE_KEY)
@@ -531,7 +610,6 @@ def test_with_a_key_but_no_variable_or_model_chosen_the_page_uses_the_key_and_su
 def test_the_model_and_the_key_variable_are_only_set_back_together(people, app, monkeypatch):
     """The server has a key variable but no model: setting back the key variable alone would send the Gemini key to the
     model saved on the page (Anthropic). Neither is offered."""
-    _fresh_config_cache()
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET + "-anthropic")
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
@@ -549,7 +627,6 @@ def test_the_model_and_the_key_variable_are_only_set_back_together(people, app, 
 
 @pytest.mark.ckan_config(P + "model", "openai/gpt-5-mini")
 def test_with_a_model_but_no_key_variable_only_the_key_of_the_model_s_service_is_chosen(people, app, monkeypatch):
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
@@ -584,7 +661,6 @@ def test_every_service_with_preferences_has_one_in_the_installed_catalogue():
 @pytest.mark.ckan_config(P + "model", "gemini/gemini-3.5-flash-lite")
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_an_empty_model_field_sets_nothing_so_a_key_is_saved_while_the_server_has_a_model(people, app, monkeypatch):
-    _fresh_config_cache()
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
     app.post("/ckan-admin/ai", data={"step": "add_custom_key", "custom_service": "GEMINI_API_KEY", "custom_name": "", "custom_key": PAGE_KEY,
@@ -599,7 +675,6 @@ def test_an_empty_model_field_sets_nothing_so_a_key_is_saved_while_the_server_ha
 
 
 def test_with_a_key_of_its_own_the_page_does_not_ask_to_start_with_the_key(people, app, monkeypatch):
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():
         monkeypatch.delenv(env, raising=False)
     keys.add_custom_key("ACME_API_KEY", "acme-key-entered-on-the-page-0042", user=people["sysadmin"]["name"])
@@ -612,7 +687,6 @@ def test_with_a_key_of_its_own_the_page_does_not_ask_to_start_with_the_key(peopl
 def test_the_first_time_the_key_comes_first_can_be_saved_alone_and_then_a_model_is_suggested(people, app, monkeypatch):
     """Without any key there is no list of models: the page asks for the key first, saves it without a model, and then
     suggests a model of that service (in the field, not saved)."""
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():
         monkeypatch.delenv(env, raising=False)
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
@@ -678,9 +752,8 @@ def test_a_test_uses_the_form_values_without_saving_them_and_says_why_it_failed(
 
 @pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
 def test_a_test_uses_a_saved_value(people, monkeypatch):
-    _fresh_config_cache()
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
-    call("config_option_update", people["sysadmin"], **{P + "model": "gemini/saved-on-the-page"})
+    call("ai_connector_settings_update", people["sysadmin"], model="gemini/saved-on-the-page")
     settings.forget_rows()
     transport, seen = _answering('{"answer": "x"}')
     original = ConnectionSettings.client
@@ -694,7 +767,6 @@ def test_a_test_uses_a_saved_value(people, monkeypatch):
 def test_a_test_on_the_page_says_that_nothing_is_saved_until_save(people, app, monkeypatch):
     """A test that worked with values not saved (or with no model saved) says that Save is needed; once they are
     saved, the same test does not."""
-    _fresh_config_cache()
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
     transport, seen = _answering('{"answer": "Paris"}')
     original = ConnectionSettings.client
@@ -722,7 +794,6 @@ def test_a_test_on_the_page_says_that_nothing_is_saved_until_save(people, app, m
 
 
 def test_without_any_key_or_model_the_summary_says_it_is_not_ready(people, app, monkeypatch):
-    _fresh_config_cache()
     for env in keys.PROVIDER_KEYS.values():
         monkeypatch.delenv(env, raising=False)
     token = factories.APIToken(user=people["sysadmin"]["name"])["token"]
@@ -844,12 +915,11 @@ def test_every_service_with_preferences_gets_a_suggestion_from_the_installed_cat
         assert keys.recommended_model(rows, keys.PROVIDER_KEYS[provider]), provider
 
 
-@pytest.mark.parametrize("value", ["0", "-5", "601", "abc", ""])
+@pytest.mark.parametrize("value", ["0", "-5", "601", "abc", "", "0.5", "nan", "inf"])
 def test_the_server_refuses_a_time_limit_the_browser_would_have_stopped(people, value):
     # The page's number field stops 0 and text before they are sent (browser test 2026-11-26); the server checks too.
-    _fresh_config_cache()
     with pytest.raises(toolkit.ValidationError) as error:
-        settings.save({"user": people["sysadmin"]["name"]}, {"timeout_seconds": value})
+        settings.save({"timeout_seconds": value})
     assert "timeout_seconds" in error.value.error_dict
 
 
@@ -858,7 +928,6 @@ def test_the_server_refuses_a_time_limit_the_browser_would_have_stopped(people, 
 def test_a_saved_model_past_its_retirement_date_is_named_on_the_page(people, app, monkeypatch):
     import litellm
 
-    _fresh_config_cache()
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)   # with a key the page shows the form, not the first-time text
     monkeypatch.setitem(litellm.model_cost, "anthropic/claude-gone",
                         {"litellm_provider": "anthropic", "mode": "chat", "deprecation_date": "2020-01-01"})
@@ -923,3 +992,40 @@ def test_litellm_uses_the_catalogue_it_ships_with_unless_the_operator_says_other
     run = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120)
     assert run.stdout.split() == ["False", "local", "False", "False", "http://127.0.0.1:9/catalogue.json"], \
         run.stderr[-2000:]
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/server-model")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_emptying_the_model_is_checked_against_the_model_that_then_applies(people):
+    """An empty model sets the server's back: the key must be checked against that one, not the model saved before."""
+    call("ai_connector_settings_update", people["sysadmin"], model="anthropic/claude-haiku-4-5", api_key_env="ANTHROPIC_API_KEY")
+    settings.forget_rows()
+    with pytest.raises(toolkit.ValidationError) as error:
+        call("ai_connector_settings_update", people["sysadmin"], model="", api_key_env="ANTHROPIC_API_KEY")
+    assert "api_key_env" in error.value.error_dict
+    settings.forget_rows()
+    assert settings.value("model") == "anthropic/claude-haiku-4-5"
+
+
+@pytest.mark.ckan_config(P + "model", "gemini/server-model")
+@pytest.mark.ckan_config(P + "api_key_env", "GEMINI_API_KEY")
+def test_a_saved_key_the_allowlist_no_longer_has_is_never_read(people, monkeypatch):
+    """The allowlist narrowed after the key was saved: the default connection refuses it, as a purpose's does."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-to-be-read-0123456789")
+    call("ai_connector_settings_update", people["sysadmin"], model="anthropic/claude-haiku-4-5", api_key_env="ANTHROPIC_API_KEY")
+    settings.forget_rows()
+    monkeypatch.setitem(toolkit.config, P + "api_key_envs", "GEMINI_API_KEY")
+    settings.forget_rows()
+    with pytest.raises(AIConfigurationError, match="not one of the allowed keys"):
+        ConnectionSettings.in_use().key()
+
+
+@pytest.mark.parametrize("value", ["nan", "0", "-1"])
+def test_a_server_time_limit_that_is_not_a_positive_number_is_refused(value):
+    """nan compares false with everything, so a check for "not more than zero" let it through (review of 0.3.8, K6)."""
+    with pytest.raises(AIConfigurationError, match="greater than zero"):
+        ConnectionSettings.from_values({"timeout_seconds": value})
+
+
+def test_a_nan_time_limit_given_to_a_call_becomes_the_default():
+    assert client_module._clamp(float("nan")) == 30.0 and client_module._clamp(float("inf")) == 600.0

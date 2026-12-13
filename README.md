@@ -16,7 +16,7 @@ answers and what is done with them belong to the extension that asks.
 
 ![The AI settings page: the setup checks are in order, and a test of the connection has just answered with the chosen model](docs/images/settings-page.jpg)
 
-Status: 0.3.8; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.10, 2.11 and 2.12, Python 3.10 to 3.14.
+Status: 0.4.0; the API may still change before 1.0 (see [Versions](#versions)). Tested with CKAN 2.10, 2.11 and 2.12, Python 3.10 to 3.14.
 
 ## Requirements
 
@@ -51,6 +51,11 @@ Status: 0.3.8; the API may still change before 1.0 (see [Versions](#versions)). 
   *Use the server's values* goes back to the server's model, key choice and time limits, where the server has them (a
   model and its key only together), after showing what would change; the action `ai_connector_reset` removes them all
   from the page. API keys and models per purpose saved on the page stay.
+
+What the page saves is stored in rows of the extension's own in CKAN's `system_info` table and read at every request, so
+it applies at once in every worker. CKAN's configuration (`toolkit.config`) keeps the server's values unchanged; the
+options are not CKAN runtime-config options, so `config_option_update` does not set them (since 0.4.0; values saved by
+earlier versions carry over).
 
 A portal can use either layer alone: only the server's configuration (the page then shows it and can test it), or only
 the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts the keys).
@@ -107,6 +112,27 @@ the page (the server needs nothing but CKAN's own `SECRET_KEY`, which encrypts t
   `ai_connector_test` makes the same one short call as *Test the connection*, with the settings in force (the page's,
   else the server's) or with values given on top of them (for example `{"model": "gemini/gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY"}`),
   without saving. It returns whether the call worked, the time and the answer, never a key.
+
+### Actions
+
+Everything the page does can be done from a script, a deployment tool or `ckan api action`. No action returns or logs a
+key.
+
+| Action | What it does |
+|---|---|
+| `ai_connector_settings_update` | Saves any of `model`, `api_key_env`, `timeout_seconds`, `page_read_timeout_seconds`. A value equal to the server's is not stored; the model and the key must be of the same service. |
+| `ai_connector_reset` | Forgets the values saved on the page (all, or those in `names`); the server's apply again. |
+| `ai_connector_key_create` | Stores a key, encrypted: `name` (a known service's variable such as `ANTHROPIC_API_KEY`, or a name of your own ending in `_API_KEY`) and `key`. |
+| `ai_connector_key_delete` | Removes a stored key (`name`); for a name of your own also the name, not while it is chosen. |
+| `ai_connector_purpose_update` | Chooses the model for a purpose: `consumer`, `purpose`, `model` and optionally `api_key_env` (else the model's service's key). An empty `model` removes the choice. |
+| `ai_connector_test`, `ai_connector_test_purposes` | Try the connection, or every purpose's model, with one small call each; nothing is saved. |
+| `ai_connector_status` | The setup checks; calls no AI service. |
+| `ai_connector_usage` | What the calls spent: per day (UTC, `days` of them, default 7, at most 35), a row per consumer and purpose with `calls`, `failed` and the token counts, and the daily `limits` in force. `available` is false when the counts cannot be read. |
+| `ai_connector_limits_update` | Sets daily limits: any of `calls_per_day`, `tokens_per_day`, `consumer_calls_per_day`, `consumer_tokens_per_day` (a whole number from 1; empty removes that limit). |
+
+Each action has an auth function of the same name. By default each asks `ai_connector_settings`, which allows sysadmins
+only: a plugin can open the whole page to others by chaining `ai_connector_settings`, or a single operation (testing, for
+example) by chaining that action's own auth function.
 
 ## Security
 
@@ -172,7 +198,7 @@ In [ckan-docker](https://github.com/ckan/ckan-docker), install the package in `c
 
 ```dockerfile
 USER ckan-sys
-RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.3.8" "litellm==1.113.2"
+RUN pip3 install --no-cache-dir "ckanext-ai-connector==0.4.0" "litellm==1.113.2"
 USER ckan
 ```
 
@@ -248,15 +274,19 @@ Import from `ckanext.ai_connector.api` only (and from `ckanext.ai_connector.test
 | `is_ready(min_api=1, consumer=None, purpose=None)` | `unavailable_reason(...) is None`. |
 | `describe(consumer=None, purpose=None)` | `{"model", "service", "capabilities", "timeout_seconds", "page_read_timeout_seconds", "source"}` of the connection in use (for that purpose, API 2). `source` (API 3) is `"purpose"` when a model is chosen for the purpose, also one that cannot be used now, and `"main"` when the default model applies (the API kept its name from before the page called it the default model). Never the key or the address. |
 | `declare_purposes(consumer, purposes, *, name=None)` | API 2. Names what the consumer uses the AI for, `{"translate": label, ...}` (a label, or a function returning it in the page's language), so that a sysadmin can choose a model per purpose. Call it when the plugin loads. Purpose names: lower case, digits and `_`; consumer and purpose together at most 70 characters. `name` (API 3): the extension's name over its purposes on the page (a text or a function); without it, `consumer`. |
-| `client(consumer, *, purpose=None, timeout_seconds=None, max_attempts=None)` | An `AIClient`. `consumer` is your extension's short name (`"my_extension"`): it is in every log line, and limits shared between extensions will be counted by it. `purpose` (API 2): the model and key chosen for it, else the default model; a choice that cannot be used is refused, not replaced. `timeout_seconds` replaces the limit for ordinary calls (at most 600); `max_attempts` (default 2) is how often a call is tried after a transient failure. Raises `AIConfigurationError` when the connection cannot be used. |
+| `client(consumer, *, purpose=None, timeout_seconds=None, max_attempts=None)` | An `AIClient`. `consumer` is your extension's short name (`"my_extension"`): it is in every log line and in what `IAIConnector` plugins are told. `purpose` (API 2): the model and key chosen for it, else the default model; a choice that cannot be used is refused, not replaced. `timeout_seconds` replaces the limit for ordinary calls (at most 600); `max_attempts` (default 2) is how often a call is tried after a transient failure. Raises `AIConfigurationError` when the connection cannot be used. |
 | `AIClient.text(messages, *, temperature=None, max_tokens=None, timeout=None)` | A plain answer: `AIResult`. |
 | `AIClient.structured(messages, schema, *, name="answer", temperature=None, max_tokens=None, timeout=None)` | An answer in the shape of a JSON schema (sent as a strict response format, and checked): `AIResult.data`. |
-| `AIClient.read_page(url, messages, *, schema=None, name="answer", temperature=None, max_tokens=None)` | **Experimental.** The model reads the public `https` page at `url` itself, during the call, and answers `messages` (which must name the address). Needs `"page_read"` in `capabilities` (today Gemini and Claude models). The page-read time limit applies. Raises `AIConfigurationError` before anything is sent when the model cannot read pages or the address is not public `https` (credentials, a private, loopback or bare host name), and `AIError` when the service answered without having read the page. |
-| `AIClient.model`, `.service`, `.capabilities`, `.timeout_seconds`, `.page_read_timeout_seconds`, `.consumer` | What the client is. Nothing on the client holds the key. |
+| `AIClient.read_page(url, messages, *, schema=None, name="answer", temperature=None, max_tokens=None)` | **Experimental.** The model reads the public `https` page at `url` itself, during the call, and answers `messages` (which must name the address). Needs `"page_read"` in `capabilities` (today Gemini and Claude models). The page-read time limit applies. Raises `AIConfigurationError` before anything is sent when the model cannot read pages or the address is not public `https` (credentials, a private, loopback or bare host name), and, for Claude models, `AIError` when the service answered without having read the page. Gemini does not say whether it read the page, so check the answer. |
+| `AIClient.model`, `.service`, `.capabilities`, `.timeout_seconds`, `.page_read_timeout_seconds`, `.consumer`, `.purpose` | What the client is (`purpose`, API 4: `""` for the default connection). Nothing on the client holds the key. |
 | `AIResult` | `text`, `data` (for a structured answer), `model`, `usage` (token counts, or `None`). |
 | `AIError` | A failure that may be shown to a person: the message never holds the key, a prompt or the service's own text. `status_code` (the service's HTTP status, or `None`), `retryable` (a rate limit, a timeout, an overloaded service) and `error_type` (the class name of the underlying error, or `None`). A failed call does not chain the underlying error, so it is not printed with a logged traceback. |
 | `AIConfigurationError`, `AIResponseError` | Subclasses: the connection cannot be used; the answer was not in the requested shape. |
 | `PAGE_READ` | `"page_read"`, the one capability. |
+| `CallInfo` | API 4. What `IAIConnector` hooks are told about a call: `consumer`, `purpose`, `model`, `kind`, and afterwards `success`, `seconds`, `attempts`, `usage`, `error_type`, `status_code`. Never the prompt, the answer or the key. |
+
+The plugin interface `IAIConnector` (API 4) is in `ckanext.ai_connector.interfaces`; see
+[Models for different purposes](#models-for-different-purposes-api-2) and [Limits](#limits).
 
 A call is tried once more after a transient failure (unless `max_attempts=1`). A model that refuses a temperature (some
 newer models accept only their own) is asked again without it.
@@ -326,8 +356,30 @@ read in a request are kept for it.
 ### Models for different purposes (API 2)
 
 An extension that uses the AI for several things can let a sysadmin choose a model for each, for example a fast, cheap
-one for translation and a stronger one for a review. Name the purposes when the plugin loads, and ask for a client for
-one of them:
+one for translation and a stronger one for a review. Name the purposes with the plugin interface `IAIConnector` (API 4),
+and ask for a client for one of them:
+
+```python
+try:
+    from ckanext.ai_connector.interfaces import IAIConnector
+except ImportError:
+    IAIConnector = None
+
+
+class MyPlugin(plugins.SingletonPlugin):
+    if IAIConnector is not None:
+        plugins.implements(IAIConnector, inherit=True)
+
+    def get_ai_purposes(self):
+        return {"consumer": "my_extension", "name": lambda: toolkit._("My extension"),
+                "purposes": {"translate": lambda: toolkit._("Translation"), "review": lambda: toolkit._("Review")}}
+
+api.client("my_extension", purpose="translate").text(...)
+```
+
+The connector asks the loaded plugins each time, so a plugin that is not loaded has no purposes on the page. Before API
+4, purposes were declared with `api.declare_purposes()` when the plugin loads; that keeps working, also beside the
+interface:
 
 ```python
 def update_config(self, config):
@@ -366,13 +418,32 @@ model per purpose, and `ai_connector_fake.purposes` lists the purpose each clien
 
 ### Limits
 
-Rate and concurrency limits are each consumer's own today: a consumer that needs them keeps them (for example in Redis).
-The `consumer` name is there so that limits shared by every extension on one key can be added later without changing the
-API.
+Every call is logged at INFO, one line with the consumer, the purpose, the model, the kind of call, whether it worked,
+the time, the attempts and the token counts the service reported (never the prompt, the answer or the key), so what is
+spent can be followed in the logs:
+
+```
+AI call: consumer=ai_metadata purpose=review model=gemini/gemini-3.5-flash-lite kind=structured success=True seconds=1.20 attempts=1 prompt_tokens=812 completion_tokens=140 total_tokens=952
+```
+
+Every call is also counted per day (UTC) in Redis, which every CKAN installation has: calls, failed calls and token
+counts per consumer and purpose, kept for 35 days. Nothing about a call's content is stored. The settings page shows the
+counts under "Usage and limits", and the action `ai_connector_usage` returns them. A consumer's tests with
+`testing.fake_client` are not counted.
+
+A sysadmin may set daily limits there: calls and tokens for the whole portal, and for each consumer. Once one is reached,
+the next call is refused before anything is sent, with an `AIError` (`error_type` `"UsageLimit"`) the person can read;
+the counts start again at midnight (UTC). The tokens of a call are known only afterwards, so a call that starts below a
+token limit may end above it, and two calls at the same moment may both take the last free place: the limits stop
+spending, they do not count exactly. When Redis cannot be reached the calls go ahead, uncounted, and a warning is logged.
+
+A plugin that implements `IAIConnector` takes part in every call: `before_ai_call(call)` may refuse one before anything is
+sent, by raising `AIError` with a sentence for the person, and `after_ai_call(call, error)` is told the outcome and the
+token counts, for limits or counting of its own.
 
 ### Versions
 
-0.x may still change the API; pin the minor version (for example `ckanext-ai-connector>=0.3,<0.4`) while it does. From 1.0, nothing in `api` is removed or
+0.x may still change the API; pin the minor version (for example `ckanext-ai-connector>=0.4,<0.5`) while it does. From 1.0, nothing in `api` is removed or
 changed within a major version, `API_VERSION` grows when something is added, and `read_page` stays experimental until it
 is marked stable.
 
@@ -388,6 +459,7 @@ What protects the account:
 - **A limit at the AI service.** Where the service offers one, set a spending limit or a prepaid credit that stops calls
   when it is used up, in the service's own console. It is the only limit no code in the portal can get around. A budget
   that only sends a warning does not stop anything.
+- **The daily limits on the settings page** (see [Limits](#limits)), which stop a runaway consumer within the portal.
 - **A key for the portal alone**, not one shared with other systems, so its use can be seen and the key replaced on the
   settings page without affecting anything else.
 - **The extensions' own access checks.** A well-behaved consumer lets only the people it means to start a call (see

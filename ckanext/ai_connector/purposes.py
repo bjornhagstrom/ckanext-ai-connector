@@ -12,17 +12,22 @@ purpose's choice as to the default one: it is checked when the choice is saved a
 longer be used (its key removed, its row unreadable) is refused, not replaced by the default connection: the sysadmin chose a
 model for that purpose, and the setup checks say what is wrong.
 
-The declarations are kept per process (each web and job worker declares when its plugins load).
+A consumer declares its purposes in one of two ways: with the plugin interface ``IAIConnector`` (API 4,
+``get_ai_purposes``), which is asked each time and so knows only the loaded plugins, or with ``api.declare_purposes()``
+(API 2 and 3), whose declarations are kept per process (each web and job worker declares when its plugins load).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Callable, Mapping, Union
 
 from ckanext.ai_connector import settings
 from ckanext.ai_connector.localization import _
+
+log = logging.getLogger(__name__)
 
 ROW_PREFIX = settings.PREFIX + "purpose."
 _PURPOSE = re.compile(r"^[a-z][a-z0-9_]{0,39}\Z")
@@ -55,8 +60,54 @@ def declare(consumer: str, purposes: Mapping[str, Label], name: Label | None = N
         _names[consumer] = name
 
 
+def _from_plugins() -> tuple[dict[str, dict[str, Label]], dict[str, Label]]:
+    """The purposes and names the loaded ``IAIConnector`` plugins offer now. An entry that cannot be used is logged and
+    left out: one plugin's mistake does not hide the others' purposes or break the page."""
+    found: dict[str, dict[str, Label]] = {}
+    names: dict[str, Label] = {}
+    try:
+        from ckan.plugins import PluginImplementations
+
+        from ckanext.ai_connector.interfaces import IAIConnector
+
+        plugins = list(PluginImplementations(IAIConnector))
+    except Exception:
+        return found, names
+    for plugin in plugins:
+        try:
+            offered = plugin.get_ai_purposes() or []
+        except Exception as error:
+            log.warning("%s: get_ai_purposes() failed: %s", getattr(plugin, "name", plugin), type(error).__name__)
+            continue
+        for entry in [offered] if isinstance(offered, Mapping) else offered:
+            try:
+                consumer, labels = entry["consumer"], dict(entry.get("purposes") or {})
+                for purpose in labels:
+                    row_key(consumer, purpose)
+            except (KeyError, TypeError, ValueError, AttributeError) as error:   # PurposeError is a ValueError
+                log.warning("%s: get_ai_purposes() offered a purpose that cannot be used: %s",
+                            getattr(plugin, "name", plugin), error)
+                continue
+            found.setdefault(consumer, {}).update(labels)
+            if entry.get("name"):
+                names[consumer] = entry["name"]
+    return found, names
+
+
+def _everything() -> tuple[dict[str, dict[str, Label]], dict[str, Label]]:
+    """Every declared purpose and consumer name: ``declare_purposes()``'s, then the plugins' (which win for the same
+    purpose)."""
+    found = {consumer: dict(labels) for consumer, labels in _declared.items()}
+    names = dict(_names)
+    from_plugins, plugin_names = _from_plugins()
+    for consumer, labels in from_plugins.items():
+        found.setdefault(consumer, {}).update(labels)
+    names.update(plugin_names)
+    return found, names
+
+
 def declared() -> dict[str, dict[str, Label]]:
-    return {consumer: dict(names) for consumer, names in _declared.items()}
+    return _everything()[0]
 
 
 def _text(found, fallback: str) -> str:
@@ -68,12 +119,12 @@ def _text(found, fallback: str) -> str:
 
 
 def label(consumer: str, purpose: str) -> str:
-    return _text(_declared.get(consumer, {}).get(purpose), purpose)
+    return _text(declared().get(consumer, {}).get(purpose), purpose)
 
 
 def consumer_name(consumer: str) -> str:
     """The name an extension gave itself for the page, else its short name (``my_extension``)."""
-    return _text(_names.get(consumer), consumer)
+    return _text(_everything()[1].get(consumer), consumer)
 
 
 def source(consumer: str | None, purpose: str | None) -> str:
@@ -123,33 +174,65 @@ def choice(consumer: str, purpose: str) -> dict | None:
 
 def saved() -> list[dict]:
     """Every stored choice, declared in this process or not: ``consumer``, ``purpose``, ``label``, ``declared`` and the choice."""
-    found = []
+    found, known = [], declared()
     for key, raw in sorted(settings._rows().items()):
         if not key.startswith(ROW_PREFIX) or raw is None or not str(raw).strip():
             continue
         consumer, _dot, purpose = key[len(ROW_PREFIX):].rpartition(".")
         found.append({"consumer": consumer, "purpose": purpose, "label": label(consumer, purpose),
-                      "declared": purpose in _declared.get(consumer, {}), **_parse(raw)})
+                      "declared": purpose in known.get(consumer, {}), **_parse(raw)})
     return found
 
 
-def save(consumer: str, purpose: str, model: str, api_key_env: str) -> None:
-    """Store the model and key for a purpose; an empty model forgets the choice (the default connection applies). Raises
-    ``toolkit.Invalid`` with a sentence for the sysadmin when the model or key cannot be used together."""
+def key_for(model: str, chosen: str = "") -> str:
+    """The key for a purpose's model: the one chosen, else the model's own service's key, else (with an AI server of one's
+    own) the default connection's key, else "" (there is none, and nothing is sent). Saving, testing and the page all use
+    this, so a test never falls back on a key that was not chosen for the purpose."""
+    if chosen:
+        return chosen
+    if not model:
+        return ""
+    if settings.value("api_base"):
+        # Every call goes to the AI server of one's own: the default connection's key is the one meant for it, not a known
+        # service's key that happens to be set (it would be sent to that server).
+        return settings.value("api_key_env")
+    from ckanext.ai_connector.connection import routed_service
+    from ckanext.ai_connector.keys import PROVIDER_KEYS
+
+    return PROVIDER_KEYS.get(routed_service(model), "")
+
+
+def check_choice(model: str, api_key_env: str = "") -> tuple[str, str]:
+    """A purpose's model and key as they would be saved: ``("", "")`` for no model (the default connection), else the
+    checked model and the key (:func:`key_for`). The one check of a choice, for saving and for testing one not saved.
+    Raises ``toolkit.Invalid`` with a sentence for the sysadmin when the model or key cannot be used, or not together."""
     from ckan.plugins import toolkit
 
     from ckanext.ai_connector.connection import pairing_error
 
-    key = row_key(consumer, purpose)
     model = (model or "").strip()
     if not model:
-        forget(consumer, purpose)
-        return
+        return "", ""
+    api_key_env = key_for(model, (api_key_env or "").strip())
+    if not api_key_env:
+        raise toolkit.Invalid(_("Choose the API key for this model."))
     model = settings.VALIDATORS["model"](model)
-    api_key_env = settings.VALIDATORS["api_key_env"]((api_key_env or "").strip())
+    api_key_env = settings.VALIDATORS["api_key_env"](api_key_env)
     mismatch = pairing_error(model, api_key_env, settings.value("api_base"))
     if mismatch:
         raise toolkit.Invalid(mismatch)
+    return model, api_key_env
+
+
+def save(consumer: str, purpose: str, model: str, api_key_env: str = "") -> None:
+    """Store the model and key for a purpose; an empty model forgets the choice (the default connection applies). Raises
+    ``toolkit.Invalid`` (:func:`check_choice`) or :class:`PurposeError`. Who may save is the caller's check (the action
+    ``ai_connector_purpose_update``)."""
+    key = row_key(consumer, purpose)
+    model, api_key_env = check_choice(model, api_key_env)
+    if not model:
+        forget(consumer, purpose)
+        return
     settings.write_row(key, json.dumps({"model": model, "api_key_env": api_key_env}, sort_keys=True))
 
 

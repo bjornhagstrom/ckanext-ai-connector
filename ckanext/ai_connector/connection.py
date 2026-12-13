@@ -82,7 +82,7 @@ class ConnectionSettings:
             page_timeout = float(values.get("page_read_timeout_seconds") or 180.0)
         except (TypeError, ValueError) as error:
             raise AIConfigurationError(_("The AI timeout must be a number of seconds.")) from error
-        if timeout <= 0 or page_timeout <= 0:
+        if not (timeout > 0 and page_timeout > 0):   # also refuses nan, which compares false with everything
             raise AIConfigurationError(_("The AI timeout must be greater than zero."))
         return cls(model=str(values.get("model") or "").strip(), api_key_env=str(values.get("api_key_env") or "").strip(),
                    api_base=str(values.get("api_base") or "").strip() or None, timeout_seconds=timeout,
@@ -153,6 +153,13 @@ class ConnectionSettings:
         another service than the model (it would be sent there)."""
         if not self.api_key_env:
             raise AIConfigurationError(_("The name of the environment variable for the AI key is missing."))
+        from ckanext.ai_connector import keys
+
+        if self.api_key_env not in keys.allowed_key_envs():
+            # Checked when it was saved, and again here, for every connection: the allowlist may have been narrowed since,
+            # or the row written some other way. Never read another variable.
+            raise AIConfigurationError(_("The key {name} is not one of the allowed keys. Choose another on the AI settings "
+                                         "page.").format(name=self.api_key_env))
         mismatch = pairing_error(self.model, self.api_key_env, self.api_base)
         if mismatch:
             raise AIConfigurationError(mismatch)
@@ -172,11 +179,11 @@ class ConnectionSettings:
         return found
 
     def client(self, consumer, *, timeout_seconds=None, max_attempts=None, transport=None, sleep_fn=None,
-               retry_delay_seconds=None):
+               retry_delay_seconds=None, purpose=None):
         if not self.model:
             raise AIConfigurationError(_("The AI model is missing from the configuration."))
         options = {"timeout_seconds": timeout_seconds or self.timeout_seconds,
-                   "page_read_timeout_seconds": self.page_read_timeout_seconds}
+                   "page_read_timeout_seconds": self.page_read_timeout_seconds, "purpose": purpose}
         if max_attempts is not None:
             options["max_attempts"] = max_attempts
         if sleep_fn is not None:

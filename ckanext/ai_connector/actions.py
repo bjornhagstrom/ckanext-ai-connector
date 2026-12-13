@@ -1,8 +1,15 @@
-"""Actions for sysadmins: try the connection, forget the saved settings, and list the setup checks."""
+"""Actions for sysadmins: everything the settings page does, also from a script or ``ckan api action``.
 
+Each action has an auth function of the same name. By default each of them asks ``ai_connector_settings`` (sysadmins
+only), so one plugin can open the whole page to others by chaining that one, or one operation (testing, say) by chaining
+its own. No action returns or logs a key.
+"""
+
+import logging
 import time
 from dataclasses import replace
 
+from ckan import authz
 from ckan.plugins import toolkit
 
 from ckanext.ai_connector import keys, settings
@@ -10,10 +17,38 @@ from ckanext.ai_connector.client import AIError
 from ckanext.ai_connector.connection import ConnectionSettings
 from ckanext.ai_connector.localization import _
 
+log = logging.getLogger(__name__)
+
 # A small task every model can do, as JSON (so that the strict answer shape is tried too).
 _TEST_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"],
                 "additionalProperties": False}
 _TEST_MESSAGES = [{"role": "user", "content": 'What is the capital of France? Answer with JSON: {"answer": "<the city>"}.'}]
+
+
+def _text(value):
+    """A validator: a text (a JSON number or list is not a model or a key's name)."""
+    if not isinstance(value, str):
+        raise toolkit.Invalid(_("Give a text."))
+    return value.strip()
+
+
+def _text_or_number(value):
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise toolkit.Invalid(_("Give a number of seconds."))
+    return str(value).strip()
+
+
+def _validated(data_dict, schema):
+    """``data_dict`` checked against a navl schema; ValidationError with the field names as keys."""
+    data, errors = toolkit.navl_validate(dict(data_dict or {}), schema)
+    if errors:
+        raise toolkit.ValidationError(errors)
+    return data
+
+
+def _connection_schema(*names):
+    ignore_missing = toolkit.get_validator("ignore_missing")
+    return {name: [ignore_missing, _text_or_number if name.endswith("_seconds") else _text] for name in names}
 
 
 def settings_with(data_dict):
@@ -62,7 +97,8 @@ def _status_hint(code):
 def ai_connector_test(context, data_dict):
     """Try the connection with one small call, using the submitted values on top of the effective ones, without saving
     them. Never returns the key: only whether the call worked, how long it took, the answer, or the kind of error."""
-    toolkit.check_access("ai_connector_settings", context, data_dict)
+    toolkit.check_access("ai_connector_test", context, data_dict)
+    data_dict = _validated(data_dict, _connection_schema(*settings.FIELDS, "api_key"))
     try:
         current = settings_with(data_dict)
     except AIError as error:
@@ -70,17 +106,23 @@ def ai_connector_test(context, data_dict):
     return _try(current)
 
 
+TEST_TIMEOUT_SECONDS = 30
+
+
 def _try(current):
     """One small call with a connection: whether it worked, how long it took, the answer, or the kind of error."""
     try:
-        client = current.client("ai_connector_test", max_attempts=1)
+        # A test runs inside the request, one model after another: never the full time limit of a real call.
+        client = current.client("ai_connector_test", max_attempts=1,
+                                timeout_seconds=min(current.timeout_seconds, TEST_TIMEOUT_SECONDS))
     except AIError as error:
         return {"success": False, "error": str(error), "model": current.model}
     start = time.monotonic()
     try:
         answer = client.structured(_TEST_MESSAGES, _TEST_SCHEMA, name="connection_test", temperature=0.1).data
     except AIError as error:
-        detail = error.error_type or ""
+        # The service's error type helps a sysadmin find the cause; a daily limit's sentence already says it all.
+        detail = "" if error.error_type == "UsageLimit" else (error.error_type or "")
         if error.status_code:
             detail += " (%s)" % error.status_code
         return {"success": False, "error": str(error), "hint": _status_hint(error.status_code), "detail": detail,
@@ -97,10 +139,18 @@ def ai_connector_test_purposes(context, data_dict):
     ``purpose``, ``label``, ``source`` ("purpose", or "main" for the default model) and the result of a test."""
     from ckanext.ai_connector import purposes
 
-    toolkit.check_access("ai_connector_settings", context, data_dict)
-    choices = data_dict.get("choices") or {}
+    toolkit.check_access("ai_connector_test_purposes", context, data_dict)
+    # A missing value is no choices; a value of the wrong type is an error, also an empty one (review 2026-12-13).
+    choices = data_dict.get("choices")
+    choices = {} if choices is None else choices
     if not isinstance(choices, dict) or not all(isinstance(c, dict) for c in choices.values()):
         raise toolkit.ValidationError({"choices": [_("Give the choices as {\"consumer.purpose\": {\"model\": ..., \"api_key_env\": ...}}.")]})
+    try:
+        # Texts only, stripped before anything is decided from them (an empty model is the default model).
+        choices = {name: {field: "" if choice.get(field) is None else _text(choice[field]) for field in ("model", "api_key_env")}
+                   for name, choice in choices.items()}
+    except toolkit.Invalid as error:
+        raise toolkit.ValidationError({"choices": [error.error]})
     only = data_dict.get("consumer")
     tried, results = {}, []
     rows = [(consumer, purpose) for consumer, declared in purposes.declared().items() for purpose in declared
@@ -110,25 +160,14 @@ def ai_connector_test_purposes(context, data_dict):
         row = {"consumer": consumer, "purpose": purpose, "label": purposes.label(consumer, purpose),
                "source": ("purpose" if typed.get("model") else "main") if typed is not None
                else purposes.source(consumer, purpose)}
-        if typed is not None:
-            typed = {"model": str(typed.get("model") or "").strip(), "api_key_env": str(typed.get("api_key_env") or "").strip()}
         if typed is not None and typed["model"]:
-            # Typed, not saved: checked as a save would check it, before anything is sent.
-            if not typed["api_key_env"]:
-                results.append(dict(row, success=False, error=_("Choose the API key for this model."), model=typed["model"]))
-                continue
-            from ckanext.ai_connector.connection import pairing_error
-
+            # Typed, not saved: checked as a save checks it (purposes.check_choice), before anything is sent.
             try:
-                typed = {"model": settings.VALIDATORS["model"](typed["model"]),
-                         "api_key_env": settings.VALIDATORS["api_key_env"](typed["api_key_env"])}
+                checked = purposes.check_choice(typed["model"], typed["api_key_env"])
             except toolkit.Invalid as error:
                 results.append(dict(row, success=False, error=error.error, model=typed["model"]))
                 continue
-            mismatch = pairing_error(typed["model"], typed["api_key_env"], settings.value("api_base"))
-            if mismatch:
-                results.append(dict(row, success=False, error=mismatch, model=typed["model"]))
-                continue
+            typed = {"model": checked[0], "api_key_env": checked[1]}
         try:
             current = ConnectionSettings.for_purpose(consumer, purpose, choice=typed)
         except AIError as error:
@@ -141,11 +180,100 @@ def ai_connector_test_purposes(context, data_dict):
     return results
 
 
+def ai_connector_settings_update(context, data_dict):
+    """Save the connection: any of ``model``, ``api_key_env``, ``timeout_seconds`` and ``page_read_timeout_seconds``.
+    A value equal to the server's configuration is not stored (and one stored before is forgotten); an empty ``model``
+    leaves the server's. The model and the key must be of the same service (the key is sent to the model's service).
+    Returns the settings as the page shows them: per setting the value in use, the server's and whether it is saved."""
+    toolkit.check_access("ai_connector_settings_update", context, data_dict)
+    from ckanext.ai_connector.connection import pairing_error
+
+    submitted = _validated(data_dict, _connection_schema(*settings.FIELDS))
+    submitted = {name: submitted[name] for name in settings.FIELDS if name in submitted}
+    mismatch = pairing_error(*(settings.after_save(name, submitted) for name in settings.PAIRED), settings.value("api_base"))
+    if mismatch:
+        raise toolkit.ValidationError({"api_key_env": [mismatch]})
+    settings.save(submitted)
+    return {"settings": settings.overview()}
+
+
 def ai_connector_reset(context, data_dict):
-    """Forget the connection settings saved in the interface; the server's apply again. Keys entered on the page stay."""
-    toolkit.check_access("ai_connector_settings", context, data_dict)
-    settings.reset()
-    return {"reset": list(settings.FIELDS)}
+    """Forget the connection settings saved in the interface; the server's apply again. Keys entered on the page stay.
+    ``names`` (optional) limits it to some of the settings."""
+    toolkit.check_access("ai_connector_reset", context, data_dict)
+    names = data_dict.get("names")
+    if names is None:
+        names = list(settings.FIELDS)
+    if not isinstance(names, list) or not all(name in settings.FIELDS for name in names):
+        raise toolkit.ValidationError({"names": [_("Give a list of settings: {names}.").format(names=", ".join(settings.FIELDS))]})
+    from ckanext.ai_connector.connection import pairing_error
+
+    # As when saving: the model and the key that would apply afterwards must be of the same service. Setting back only
+    # one of them could pair a model of one service with the key of another (review 2026-12-13).
+    after = [settings.server_default(name) or settings.DEFAULTS.get(name, "") if name in names else settings.value(name)
+             for name in settings.PAIRED]
+    mismatch = pairing_error(*after, settings.value("api_base")) if set(names) & set(settings.PAIRED) else ""
+    if mismatch:
+        raise toolkit.ValidationError({"names": [mismatch]})
+    settings.reset(names)
+    return {"reset": names}
+
+
+def ai_connector_key_create(context, data_dict):
+    """Store an API key, encrypted: ``name`` is a known service's variable (``ANTHROPIC_API_KEY``) or a name of your own
+    ending in ``_API_KEY`` for another service, and ``key`` the key. A key for a variable already in use replaces it at
+    once. Returns ``name`` and ``in_use`` (whether the connection or a purpose reads it), never the key."""
+    toolkit.check_access("ai_connector_key_create", context, data_dict)
+    # An empty name or key gets keys.py's own sentence (what a name or a key looks like), not "Missing value".
+    empty = toolkit.get_validator("default")("")
+    data = _validated(data_dict, {"name": [empty, _text], "key": [empty, _text]})
+    try:
+        keys.add_custom_key(data["name"], data["key"], user=context.get("user") or "")
+    except toolkit.ValidationError as error:
+        # keys.py names the page's fields; the action's are name and key.
+        names = {"custom_name": "name", "custom_key": "key"}
+        raise toolkit.ValidationError({names.get(field, field): messages for field, messages in error.error_dict.items()})
+    name = data["name"].strip().upper()
+    return {"name": name, "in_use": keys.in_use(name)}
+
+
+def ai_connector_key_delete(context, data_dict):
+    """Remove a key stored on the page: for a name of your own also the name (not while the connection or a purpose
+    chooses it), for a known service's variable the stored key (the server's environment may still hold one). Returns
+    ``name`` and ``removed``: ``"name_and_key"`` or ``"key"``."""
+    toolkit.check_access("ai_connector_key_delete", context, data_dict)
+    name = _validated(data_dict, {"name": [toolkit.get_validator("not_empty"), _text]})["name"]
+    if keys.is_custom_key(name):
+        try:
+            keys.remove_custom_key(name, user=context.get("user") or "")
+        except toolkit.ValidationError as error:
+            raise toolkit.ValidationError({"name": [m for messages in error.error_dict.values() for m in messages]})
+        return {"name": name, "removed": "name_and_key"}
+    if name not in keys.allowed_key_envs():
+        raise toolkit.ValidationError({"name": [_("There is no such key.")]})
+    keys.remove_key(name)
+    return {"name": name, "removed": "key"}
+
+
+def ai_connector_purpose_update(context, data_dict):
+    """Choose the model for one of a consumer's purposes: ``consumer``, ``purpose``, ``model`` and, optionally,
+    ``api_key_env`` (without it, the key of the model's service). An empty ``model`` removes the choice, and the purpose
+    uses the default connection again. Returns the choice as stored (``model`` and ``api_key_env``, empty when removed)."""
+    toolkit.check_access("ai_connector_purpose_update", context, data_dict)
+    from ckanext.ai_connector import purposes
+
+    not_empty, ignore_missing = toolkit.get_validator("not_empty"), toolkit.get_validator("ignore_missing")
+    data = _validated(data_dict, {"consumer": [not_empty, _text], "purpose": [not_empty, _text],
+                                  "model": [ignore_missing, _text], "api_key_env": [ignore_missing, _text]})
+    try:
+        purposes.save(data["consumer"], data["purpose"], data.get("model", ""), data.get("api_key_env", ""))
+    except purposes.PurposeError as error:
+        raise toolkit.ValidationError({"purpose": [str(error)]})
+    except toolkit.Invalid as error:
+        raise toolkit.ValidationError({"model": [error.error]})
+    found = purposes.choice(data["consumer"], data["purpose"]) or {}
+    return {"consumer": data["consumer"], "purpose": data["purpose"], "model": found.get("model", ""),
+            "api_key_env": found.get("api_key_env", "")}
 
 
 @toolkit.side_effect_free
@@ -153,16 +281,72 @@ def ai_connector_status(context, data_dict):
     """What the connection needs and what is missing. Calls no AI service."""
     from ckanext.ai_connector import checks
 
-    toolkit.check_access("ai_connector_settings", context, data_dict)
+    toolkit.check_access("ai_connector_status", context, data_dict)
     result = checks.run_checks()
     return {"ok": all(c["status"] != checks.ERROR for c in result), "checks": result}
 
 
+def _days(value):
+    """A validator: a number of days, from 1 to as many as are kept."""
+    from ckanext.ai_connector import usage
+
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        number = 0
+    if isinstance(value, bool) or not 1 <= number <= usage.KEEP_DAYS:
+        raise toolkit.Invalid(_("Give a number of days from 1 to {most}.").format(most=usage.KEEP_DAYS))
+    return number
+
+
+def ai_connector_usage(context, data_dict):
+    """What the AI calls spent: per day (UTC, today first, ``days`` of them, default 7), a row per consumer and purpose
+    with ``calls``, ``failed`` and the token counts, and the day's totals; and the daily ``limits`` in force.
+    ``available`` is False, with no days, when the counts cannot be read (Redis cannot be reached)."""
+    from ckanext.ai_connector import usage
+
+    toolkit.check_access("ai_connector_usage", context, data_dict)
+    wanted = _validated(data_dict, {"days": [toolkit.get_validator("ignore_missing"), _days]}).get("days", 7)
+    try:
+        found = usage.days(wanted)
+    except Exception as error:
+        log.warning("AI usage could not be read: %s", type(error).__name__)
+        return {"available": False, "days": [], "limits": usage.limits()}
+    return {"available": True, "days": found, "limits": usage.limits()}
+
+
+def ai_connector_limits_update(context, data_dict):
+    """Set daily limits: any of ``calls_per_day``, ``tokens_per_day``, ``consumer_calls_per_day`` and
+    ``consumer_tokens_per_day`` (a whole number from 1; empty removes that limit; the others stay). A call is refused
+    before anything is sent once a limit is reached. Returns the ``limits`` now in force."""
+    from ckanext.ai_connector import usage
+
+    toolkit.check_access("ai_connector_limits_update", context, data_dict)
+    found = usage.save_limits({name: data_dict[name] for name in usage.LIMITS if name in data_dict})
+    log.info("AI usage limits set by %s: %s", context.get("user") or "-", found)
+    return {"limits": found}
+
+
+_ACTIONS = (ai_connector_test, ai_connector_test_purposes, ai_connector_settings_update, ai_connector_reset,
+            ai_connector_key_create, ai_connector_key_delete, ai_connector_purpose_update, ai_connector_status,
+            ai_connector_usage, ai_connector_limits_update)
+
+
 def get_actions():
-    return {"ai_connector_test": ai_connector_test, "ai_connector_test_purposes": ai_connector_test_purposes,
-            "ai_connector_reset": ai_connector_reset, "ai_connector_status": ai_connector_status}
+    return {action.__name__: action for action in _ACTIONS}
 
 
 def ai_settings_auth(context, data_dict):
-    """Sysadmins only (they pass every check)."""
+    """The settings page and, by default, every action here: sysadmins only (they pass every check)."""
     return {"success": False}
+
+
+def _as_the_page(context, data_dict):
+    """An action's own auth function: by default whatever ``ai_connector_settings`` says."""
+    return authz.is_authorized("ai_connector_settings", context, data_dict)
+
+
+def get_auth_functions():
+    functions = {action.__name__: _as_the_page for action in _ACTIONS}
+    functions["ai_connector_settings"] = ai_settings_auth
+    return functions

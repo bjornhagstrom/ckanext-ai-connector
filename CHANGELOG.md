@@ -3,6 +3,71 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.4.0] - 2026-12-13
+
+From Blagoja Bozinovski's review of 0.3.7: issues #2, #5 and #6, and the first step of #4. API version 4.
+
+### Added
+
+- **An action for everything the page does (#2):** `ai_connector_settings_update`, `ai_connector_key_create`,
+  `ai_connector_key_delete` and `ai_connector_purpose_update`, with validation schemas; `ai_connector_reset` takes an
+  optional `names`. Keys, purposes and settings can now be set from a script or a deployment tool. No action returns or
+  logs a key.
+- **An auth function per action (#2),** named after it. Each asks `ai_connector_settings` by default (sysadmins only), so
+  a plugin can open one operation to others without opening the whole page.
+- **The plugin interface `IAIConnector` (#6, API 4):** `get_ai_purposes()` declares purposes, read from the loaded plugins
+  each time, so a plugin that is not loaded has none on the page; `before_ai_call()` may refuse a call before anything is
+  sent; `after_ai_call()` is told the outcome and the token counts. Both get a `CallInfo`, never the prompt or the key.
+  `api.declare_purposes()` keeps working.
+- **One log line per call (#4, first step):** consumer, purpose, model, kind, outcome, time, attempts and token counts, at
+  INFO. `AIClient.purpose`.
+- **Usage and daily limits (#4):** every call is counted per day in Redis (calls, failed calls and token counts per
+  consumer and purpose, kept 35 days), shown on the settings page under "Usage and limits" and returned by the action
+  `ai_connector_usage`. A sysadmin may set daily limits of calls and tokens, for the portal and for each extension
+  (`ai_connector_limits_update`); once one is reached the next call is refused before anything is sent. Without Redis
+  the calls go ahead, uncounted. Calls through `testing.fake_client` are not counted.
+
+### Changed
+
+- **The page's values are the extension's own rows (#5).** The four options are no longer CKAN runtime-config options:
+  what the page saves is a row in `system_info` under the same key as before (saved values carry over), read at every
+  request, and `toolkit.config` keeps the server's value. The extension no longer uses `app_globals._CONFIG_CACHE`, a
+  hand-written `ckan.config_update` row or `app_globals.reset()`. `config_option_update` no longer sets these options;
+  use `ai_connector_settings_update`.
+- The settings page reads the form, calls an action and renders, one small function per step; a purpose's model and key
+  are checked in one place.
+
+### Fixed
+
+- The forms on this extension's own pages are checked the same way on CKAN 2.10, 2.11 and 2.12.
+- Setting back only the time limits is not refused because of the model and key, and a refused reset on the settings
+  page is shown as a message instead of an error page.
+- `ai_connector_reset` refuses to set back the model or the key alone when that would pair a model of one service with
+  the key of another, as saving does. Before, the reset succeeded and the next call was stopped.
+- An answer in the wrong shape, or a page the model did not read, is counted, logged and reported to `after_ai_call` as a
+  failed call, with the tokens it used. Before, it was reported as a success.
+- `ai_connector_test_purposes` refuses `choices` of the wrong type (`[]`, or `false`, `0` or a list as a model or key)
+  instead of reading them as the default model and making a call.
+- The default connection checks its key against the allowlist each time it is used, as a purpose's choice already did:
+  a key saved before the allowlist was narrowed is refused, not read.
+- Saving the connection with the model field emptied checked the key against the model saved before, not the server's
+  model that then applies; a key of another service could be saved with it. It is checked against the model that will
+  apply.
+- A key entered on the page that cannot be read (the portal's secret changed) was listed as the server's key, and twice,
+  though calls are refused until it is entered again. It is listed once, as entered here and unreadable.
+- A time limit below 1 second was accepted on the page, and `nan` in the server's configuration was not refused.
+- An address for `read_page` is refused also when it is `localhost.`, a number in another form (`127.1`, `0x7f000001`), a
+  multicast address or has blanks in it; a public IPv6 address is accepted.
+- `ai_connector_test_purposes` takes texts only in `choices`, and a model of blanks is the default model. A test of the
+  connection waits at most 30 seconds, since it runs inside the request.
+- The README said `read_page` raises `AIError` when the page was not read; that is only known for Claude models.
+
+### Upgrading from 0.3.x
+
+Nothing to do for a portal: saved values, keys and purposes are kept. A script that set the connection with
+`config_option_update` should call `ai_connector_settings_update` (same values, without the `ckanext.ai_connector.`
+prefix). A consumer that pins `ckanext-ai-connector<0.4` needs a release that allows 0.4.
+
 ## [0.3.8] - 2026-12-11
 
 Found in a review by Blagoja Bozinovski: issue #3, and parts of #2 and #6.

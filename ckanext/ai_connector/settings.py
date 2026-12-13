@@ -1,8 +1,11 @@
 """The connection settings: which model and key the portal uses, and the time limits.
 
-Runtime-editable CKAN options (``update_config_schema``): stored by CKAN's ``config_option_update`` in the database, applied at
-once in every worker, and falling back to the server's configuration (.env or the ini file) when nothing is stored. A value
-saved in the interface goes before the server's.
+A value saved on the page is a row of this extension's own in CKAN's ``system_info`` table, under the option's name. It is
+read from the database at every request, so it applies at once in every worker, and goes before the server's configuration
+(.env or the ini file), which ``toolkit.config`` always holds unchanged: a value is *the page's row, else the server's
+configuration, else the code's default*. The options are not CKAN runtime-config options (``update_config_schema``):
+``config_option_update`` does not set them; the action ``ai_connector_settings_update`` does (issue #5: no private parts
+of CKAN, one way of storing for the whole page).
 
 ``api_base``, the address of an AI server of your own, and ``api_key_envs``, the allowlist of key variables, come from the
 server's configuration only (``SERVER_ONLY``), never from a value in the database: changing them in the interface could send
@@ -16,7 +19,6 @@ here clears them.
 import contextlib
 import contextvars
 import re
-import time
 
 from ckan import model
 from ckan.plugins import toolkit
@@ -112,16 +114,6 @@ def delete_row(key):
 
 # --- values ------------------------------------------------------------------------------------------------------------
 
-def _server(key):
-    """A key's value in the server's configuration. Without a saved value CKAN's configuration holds it; with one, CKAN
-    kept it aside the first time it applied saved values (ckan.lib.app_globals._CONFIG_CACHE, in CKAN 2.11 and 2.12)."""
-    from ckan.lib import app_globals
-
-    if _blank(saved_row(key)) or key not in app_globals._CONFIG_CACHE:
-        return toolkit.config.get(key) or ""   # (a value saved but not applied yet: the configuration still holds the server's)
-    return app_globals._CONFIG_CACHE[key] or ""
-
-
 def stored(name):
     """The value saved in the interface, or None. Never for a server-only option."""
     if name in SERVER_ONLY:
@@ -132,9 +124,7 @@ def stored(name):
 
 def server_default(name):
     """The value from the server's configuration (.env or the ini file), whatever the interface has saved."""
-    key = PREFIX + name
-    # A server-only option is never in the database (CKAN does not apply it either): the configuration holds it.
-    found = (toolkit.config.get(key) or "") if name in SERVER_ONLY else _server(key)
+    found = toolkit.config.get(PREFIX + name) or ""   # never overlaid by a saved value: see the module's docstring
     return "" if _blank(found) else found
 
 
@@ -152,7 +142,7 @@ def current():
         return {name: value(name) for name in NAMES}
 
 
-# --- validators for update_config_schema -------------------------------------------------------------------------------
+# --- validators ----------------------------------------------------------------------------------------------------------
 
 def _model(value):
     value = (value or "").strip()
@@ -174,20 +164,12 @@ def _seconds(value):
         number = float(value)
     except (TypeError, ValueError):
         raise toolkit.Invalid(_("The AI timeout must be a number of seconds."))
-    if not 0 < number <= MAX_SECONDS:
+    if not 1 <= number <= MAX_SECONDS:   # as the message says; also refuses nan
         raise toolkit.Invalid(_("Give a number of seconds between 1 and 600."))
     return str(value).strip()
 
 
 VALIDATORS = {"model": _model, "api_key_env": _key_env, "timeout_seconds": _seconds, "page_read_timeout_seconds": _seconds}
-
-
-def update_config_schema(schema):
-    ignore_missing = toolkit.get_validator("ignore_missing")
-    unicode_safe = toolkit.get_validator("unicode_safe")
-    for name, check in VALIDATORS.items():
-        schema[PREFIX + name] = [ignore_missing, check] if name.endswith("_seconds") else [ignore_missing, unicode_safe, check]
-    return schema
 
 
 def same_as_server(name, submitted):
@@ -203,20 +185,35 @@ def same_as_server(name, submitted):
     return str(submitted).strip() == str(default).strip()
 
 
-def save(context, submitted):
+def save(submitted):
     """Save the values that differ from the server's configuration; a value set back to the server's is no longer
-    overridden. Raises ValidationError with the setting names (without prefix) as keys."""
-    changed = {PREFIX + name: v for name, v in submitted.items() if not same_as_server(name, v)}
-    try:
-        if changed:
-            toolkit.get_action("config_option_update")(context, changed)
-    except toolkit.ValidationError as error:
-        raise toolkit.ValidationError({key.replace(PREFIX, ""): v for key, v in error.error_dict.items()})
-    finally:
-        forget_rows()
-    back = [name for name in submitted if PREFIX + name not in changed and stored(name) is not None]
+    overridden. Every value is checked before any is written. Raises ValidationError with the setting names (without
+    prefix) as keys. Who may save is the caller's check (the action ``ai_connector_settings_update``)."""
+    changed, errors = {}, {}
+    for name, submitted_value in submitted.items():
+        if name not in FIELDS or same_as_server(name, submitted_value):
+            continue
+        try:
+            changed[name] = str(VALIDATORS[name](submitted_value))
+        except toolkit.Invalid as error:
+            errors[name] = [error.error]
+    if errors:
+        raise toolkit.ValidationError(errors)
+    for name, checked in changed.items():
+        write_row(PREFIX + name, checked)
+    back = [name for name in submitted if name in FIELDS and name not in changed and stored(name) is not None]
     if back:
         reset(back)
+
+
+def after_save(name, submitted):
+    """The value a setting will have once ``submitted`` is saved: one equal to the server's (an empty model among them)
+    is not stored, so the server's applies; one not submitted keeps the value in use."""
+    if name not in submitted:
+        return value(name)
+    if same_as_server(name, submitted[name]):
+        return server_default(name) or DEFAULTS.get(name, "")
+    return submitted[name]
 
 
 def overview(names=FIELDS):
@@ -243,10 +240,7 @@ def resettable():
 
 
 def reset(names=FIELDS):
-    """Forget the values saved in the interface; the server's apply again."""
-    from ckan.lib import app_globals
-
+    """Forget the values saved in the interface; the server's apply again (in every worker at its next request)."""
     for name in names:
-        delete_row(PREFIX + name)
-    model.set_system_info("ckan.config_update", str(time.time()))
-    app_globals.reset()
+        if saved_row(PREFIX + name) is not None:
+            delete_row(PREFIX + name)

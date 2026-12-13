@@ -5,13 +5,9 @@ from ckanext.ai_connector import testing
 
 @pytest.fixture(scope="session", autouse=True)
 def _no_rows_from_an_earlier_run():
-    """CKAN applies saved options when the test app starts, before clean_db: rows left by the last test of an earlier
-    run would then be in the configuration of this one. Remove them and apply the configuration again, once."""
-    from ckan.lib import app_globals
-
+    """Rows left by the last test of an earlier run would otherwise be read by the first test of this one."""
     try:
         testing.clear_saved_settings()
-        app_globals.reset()
     except Exception:
         pass   # no database yet: then there is nothing left over either
     yield
@@ -27,3 +23,12 @@ def _fresh_rows():
         testing.clear_saved_settings()
     except Exception:
         testing.forget_read_settings()
+
+
+@pytest.fixture(autouse=True)
+def _usage_counted_apart(monkeypatch):
+    """bin/test-ext shares Redis with the development stack: a test whose client has a real transport is counted under a
+    key of the tests' own, not in the portal's usage and limits (review 2026-12-13). test_usage.py also clears it."""
+    from ckanext.ai_connector import usage
+
+    monkeypatch.setattr(usage, "_KEY", "ckanext-ai-connector:tests:usage:%s")
