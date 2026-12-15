@@ -1,7 +1,9 @@
 name: Release
 
-# Publishes to PyPI when a version tag (v1.2.3) is pushed. PyPI trusts this workflow through Trusted Publishing,
-# so no API token is stored anywhere: https://docs.pypi.org/trusted-publishers/
+# Publishes to PyPI when a version tag (v1.2.3) is pushed, after the tests pass on every supported CKAN version and the
+# check of the imports from CKAN passes. PyPI trusts this workflow through Trusted Publishing, so no API token is stored
+# anywhere: https://docs.pypi.org/trusted-publishers/ . Every action this workflow runs, also in test.yml and
+# ckan-imports.yml, is pinned to a commit, since the publish job may publish.
 on:
   push:
     tags: ["v*"]
@@ -10,13 +12,20 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
+  ckan-imports:
+    uses: ./.github/workflows/ckan-imports.yml
+
   build:
+    needs: [tests, ckan-imports]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m pip install build twine
@@ -26,7 +35,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           ls dist/*-"$version"-*.whl >/dev/null || { echo "Tag $GITHUB_REF_NAME does not match the version in dist/"; ls dist; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
@@ -38,8 +47,8 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

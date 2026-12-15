@@ -110,6 +110,13 @@ def check(root):
     return len(imports), errors
 
 
+def _ci_runs_check(root):
+    """Whether a workflow of the extension's own repository runs this script, so the extension needs a copy."""
+    workflows = root / ".github" / "workflows"
+    return any(HERE.name in path.read_text(encoding="utf-8", errors="replace")
+               for path in sorted(workflows.glob("*.y*ml")) if path.is_file())
+
+
 def _nothing():
     print("No extension found to check.", file=sys.stderr)
     return 2
@@ -129,8 +136,7 @@ def main(args):
         if unlisted:
             print("CKAN imports not checked: %s has no %s." % (", ".join(unlisted), LIST_NAME))
         roots = [src / n for n in names if n not in unlisted]
-        copies = [r / "bin" / HERE.name for r in roots
-                  if (r / "bin" / HERE.name).exists() or (r / ".github" / "workflows" / "ckan-imports.yml").exists()]
+        copies = [r / "bin" / HERE.name for r in roots if (r / "bin" / HERE.name).exists() or _ci_runs_check(r)]
         if not roots:
             return 0 if args else _nothing()
     errors = []

@@ -66,9 +66,6 @@ def test_an_answer_outside_the_shape_is_a_response_error():
 
 def test_a_transient_failure_is_tried_once_more_and_a_lasting_one_is_not(caplog):
     fake = testing.fake_client([_Failure(503, "secret prompt and %s" % KEY), "ok"])
-    # A logging configuration read from an ini file (fileConfig) disables the loggers that exist before it: enable ours.
-    logger = logging.getLogger("ckanext.ai_connector.client")
-    logger.disabled = False
     with caplog.at_level(logging.WARNING, logger="ckanext.ai_connector.client"):
         assert fake.text([{"role": "user", "content": "x"}]).text == "ok"
     assert len(fake.calls) == 2

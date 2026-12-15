@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from ckanext.ai_connector import testing
@@ -32,3 +34,14 @@ def _usage_counted_apart(monkeypatch):
     from ckanext.ai_connector import usage
 
     monkeypatch.setattr(usage, "_KEY", "ckanext-ai-connector:tests:usage:%s")
+
+
+@pytest.fixture(autouse=True)
+def _our_loggers_enabled(monkeypatch):
+    """CKAN reads the logging sections of test.ini with fileConfig when the session starts, which disables every logger
+    that exists by then, ours among them (conftest imports them first). A test that reads our log lines would then pass
+    or fail with the order the tests run in: enable them in every test, and put them back after."""
+    for name, logger in list(logging.root.manager.loggerDict.items()):
+        if (name == "ckanext.ai_connector" or name.startswith("ckanext.ai_connector.")) \
+                and isinstance(logger, logging.Logger):
+            monkeypatch.setattr(logger, "disabled", False)

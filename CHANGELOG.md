@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file. The format
 is based on Keep a Changelog, and the project follows Semantic Versioning.
 
+## [0.4.2] - 2026-12-15
+
+### Fixed
+
+- The settings page suggests an OpenAI model again. LiteLLM's catalogue retires the three preferred OpenAI models
+  (`gpt-5-mini` on 2026-12-11, `gpt-4.1-mini` and `gpt-4o-mini` on 2027-01-14), so from 2026-12-15 none was far enough
+  from its date to be suggested. The first preference is now `openai/gpt-5.4-mini`, which has no retirement date.
+
+### Changed
+
+- The release workflow runs the tests on CKAN 2.10, 2.11 and 2.12 and the check of the imports from CKAN before it
+  publishes to PyPI. Every action it runs is pinned to a commit.
+- The tests that read the extension's log lines pass in any order. CKAN's logging configuration in `test.ini` disabled
+  the extension's loggers, so a test passed or failed with the tests that ran before it.
+
 ## [0.4.1] - 2026-12-13
 
 ### Fixed

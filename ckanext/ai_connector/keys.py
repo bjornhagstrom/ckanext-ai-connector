@@ -322,7 +322,7 @@ RETIRING_SOON_DAYS = 30
 RECOMMENDED_MODELS = {
     "gemini": ("gemini/gemini-3.5-flash-lite", "gemini/gemini-2.5-flash-lite", "gemini/gemini-flash-lite-latest"),
     "anthropic": ("anthropic/claude-haiku-5-5", "anthropic/claude-haiku-4-5"),
-    "openai": ("openai/gpt-5-mini", "openai/gpt-4.1-mini", "openai/gpt-4o-mini"),
+    "openai": ("openai/gpt-5.4-mini", "openai/gpt-4.1-mini", "openai/gpt-4o-mini"),
     "mistral": ("mistral/mistral-small-latest", "mistral/mistral-medium-latest"),
 }
 
